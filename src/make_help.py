@@ -924,7 +924,7 @@ python tools/video2text/video2text.py --export-collection 合集ID --export-to o
 add(
     slug="14-spec-sync", no=14, group="信息安全与提交",
     title="14. 项目规范副本一致性",
-    lead="比对工作区根的 <code>项目规范.md</code> 与副本 <code>.workbuddy/refs/REF-项目规范.md</code> 是否逐字节一致，并把原件同步过去。",
+    lead="比对工作区根的 <code>项目规范.md</code> 与副本 <code>.workbuddy/refs/REF-spec.md</code> 是否逐字节一致，并把原件同步过去。",
     entry="信息安全与提交 → 卡片「项目规范副本一致性」→ 选模式 → 执行",
     cli="python tools/spec_sync/spec_sync.py",
     image="tool-14.png",
@@ -946,7 +946,7 @@ add(
 python tools/spec_sync/spec_sync.py --sync --safe""",
     data=[
         ("原件", "工作区根的 <code>项目规范.md</code>"),
-        ("副本", "<code>.workbuddy/refs/REF-项目规范.md</code>（配对关系写在工具的 PAIRS 里）"),
+        ("副本", "<code>.workbuddy/refs/REF-spec.md</code>（配对关系写在工具的 PAIRS 里）"),
     ],
     qa=[
         ("只检查会报什么？",
