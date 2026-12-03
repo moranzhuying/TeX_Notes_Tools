@@ -35,6 +35,7 @@ WORKSPACE = _workspace()                         # 工作区根
 # 复用 new_note.py 的解析与生成规则（同一套，别抄两份）
 sys.path.insert(0, str(TOOLS_DIR / "new_note"))
 import new_note as nn          # noqa: E402
+import materials as mt         # noqa: E402 —— 附录判据与编号规则在 materials.py
 
 INPUT_RE = re.compile(r"^\s*%?\s*\\input\{(.+?)\}\s*(?:%.*)?$")
 CMD_RE = re.compile(r"\\(part|chapter|appendixchapter|section|subsection"
@@ -44,6 +45,9 @@ CMD_RE = re.compile(r"\\(part|chapter|appendixchapter|section|subsection"
 #: 附录目录本身就是章下的一个子目录，所以 `\appendixchapter` 归到 section 位、
 #: 它下面的 `\appendixsubsection` 归到 subsection 位（对应 chapter,section,subsection 体系）。
 ALIAS = {"appendixchapter": "section", "appendixsubsection": "subsection"}
+
+#: 导出时不算正文脉络的目录（小结、图表、习题）。附录不在此列。
+SCAN_SKIP_DIRS = {"Summary", "Figures", "Exercise", "Materials", "Preface"}
 
 
 def cmd_name(name):
@@ -111,7 +115,12 @@ def first_leaf_tex(note, rel):
 
 
 def scan_note(note, rel, level):
-    """只按 \\input 的形状搭出结构（不读标题），每个节点带上 rel 与是否叶子。"""
+    """只按 \\input 的形状搭出结构（不读标题），每个节点带上 rel 与是否叶子。
+
+    `Summary/`（小结）、`Figures/`、`intro.tex`（层内导引）不是正文脉络的一部分：
+    跟着 `\\input` 会把它们算成目录层，层数与 `levels` 随之多出一级（积分论曾被算成
+    四层）。附录不跳过，它是正文。
+    """
     idx = note / rel / "index.tex"
     nodes = []
     if not idx.is_file():
@@ -121,8 +130,13 @@ def scan_note(note, rel, level):
         if not m:
             continue
         target = re.sub(r"^\./", "", m.group(1))
+        stem = target[: -len("/index")] if target.endswith("/index") else target
+        base = Path(stem).name
+        if (base in SCAN_SKIP_DIRS or base == "intro"
+                or base.startswith("_") or base.startswith(".")):
+            continue
         if target.endswith("/index"):
-            srel = target[: -len("/index")]
+            srel = stem
             nodes.append({
                 "name": Path(srel).name, "_rel": srel, "_leaf": False,
                 "label": "", "children": scan_note(note, srel, level + 1),
@@ -251,10 +265,29 @@ def export_note(note):
     if off:
         warn.append(f"有 {off} 个顶层节点在 main.tex 里被 % 注释掉（未启用），已一并保留")
 
+    # 章直挂目：比最深分支浅一层、且子节点全是叶子的章。写进 md 头部的 `direct:`，
+    # 否则导出的 md 拿回去建书时，这些章会被当成还有一层节，Materials 编号随之错位。
+    direct, c, flags = [], 0, []
+    for _cp, srel, kids, _c in branches:
+        if mt.is_appendix(Path(srel).name):
+            flags.append(False)
+            continue
+        c += 1
+        is_direct = bool(1 + nn.tree_depth(kids) < depth
+                         and kids and all(not k["children"] for k in kids))
+        flags.append(is_direct)
+        if is_direct:
+            direct.append(c)
+    if direct:
+        warn.append(f"第 {'、'.join(str(x) for x in direct)} 章比其余章少一层，"
+                    f"按章直挂目导出（md 头部写 direct:）")
+
     tree = []
-    for cmd_pair, srel, kids, _c in branches:
+    for (cmd_pair, srel, kids, _c), is_direct in zip(branches, flags):
+        # 章直挂目的子节点是目（最深一级），标题命令按最深一层读，否则读不到中译名
+        lvl = depth - 1 if is_direct else 1
         for child in kids:
-            fill_titles(note, child, 1, levels, miss)
+            fill_titles(note, child, lvl, levels, miss)
         tree.append({"name": Path(srel).name,
                      "label": cmd_pair[1] if cmd_pair else "",
                      "children": kids})
@@ -264,15 +297,15 @@ def export_note(note):
                     + "、".join(miss[:5]) + ("…" if len(miss) > 5 else ""))
     unnumbered = _count_unnumbered(tree)
     if unnumbered:
-        warn.append(f"{unnumbered} 处目录名原本没有编号前缀（如 Appendix_…）；"
-                    f"这些名字进 md 后，新建笔记时会被自动补号")
-    return tree, levels, warn
+        warn.append(f"{unnumbered} 处目录名原本没有编号前缀；"
+                    f"除附录外，这些名字进 md 后新建笔记时会被自动补号")
+    return tree, levels, warn, direct
 
 
 def _count_unnumbered(nodes):
     n = 0
     for node in nodes:
-        if not re.match(r"^\d+_", node["name"]):
+        if not re.match(r"^\d+_", node["name"]) and not mt.is_appendix(node["name"]):
             n += 1
         n += _count_unnumbered(node["children"])
     return n
@@ -304,14 +337,16 @@ def ask(prompt, default=""):
 
 # ---------------------------------------------------------------- 写 md
 
-def render_md(tree, levels, name="", template="", comment=""):
-    """把树渲染成大纲 md 文本（层级用 Markdown 标题）。"""
+def render_md(tree, levels, name="", template="", comment="", direct=()):
+    """把树渲染成大纲 md 文本（层级用 Markdown 标题；`direct` 写章直挂目）。"""
     lines = ["---"]
     if name:
         lines.append(f"name: {name}")
     if template:
         lines.append(f"template: {template}")
     lines.append(f"levels: {', '.join(levels)}")
+    if direct:
+        lines.append("direct: " + ", ".join(str(x) for x in direct))
     lines.append("---")
     lines.append("")
     if comment:
@@ -464,7 +499,7 @@ def entry_export():
 
     print()
     try:
-        tree, levels, warn = export_note(note)
+        tree, levels, warn, direct = export_note(note)
     except nn.OutlineError as e:
         print(f"  ✗ {e}")
         return
@@ -479,7 +514,8 @@ def entry_export():
         return
     comment = ("由 outline_tool.py 从现有笔记导出。\n"
                "中译名读不到的地方会只留目录名，请按需补全后再用。")
-    path = write_md(out, render_md(tree, levels, name=note.name, comment=comment))
+    path = write_md(out, render_md(tree, levels, name=note.name, comment=comment,
+                                   direct=direct))
     if not path:
         return
     print(f"\n  ✓ 已写入 {path}")
@@ -598,7 +634,7 @@ def main():
     if "--export" in argv:
         note = opt("--export")
         try:
-            tree, levels, warn = export_note(note)
+            tree, levels, warn, direct = export_note(note)
         except (nn.OutlineError, TypeError) as e:
             print(f"✗ {e}")
             return 1
@@ -606,7 +642,8 @@ def main():
         out = rest[0] if rest else str(WORKSPACE / f"{Path(note).name}_outline.md")
         for w in warn:
             print(f"⚠ {w}")
-        save(out, render_md(tree, levels, name=Path(note).name), prefix="✓ ")
+        save(out, render_md(tree, levels, name=Path(note).name, direct=direct),
+             prefix="✓ ")
         return 0
     if "--from-text" in argv:
         src = opt("--from-text")

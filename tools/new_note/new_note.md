@@ -18,8 +18,11 @@ python new_note.py MyNote --outline outline.md --intro --summary
 | `--levels <层级>` | 层级模式，覆盖大纲头部；可写简写名（`textbook` 等）或命令序列 |
 | `--abbreviation <缩写>` | 资料模式的书籍缩写，覆盖大纲头部 `abbreviation:` |
 | `--intro` / `--summary` | 生成骨架时一并建导引 / 小结，默认都不建 |
+| `--materials <笔记>` | 不建新笔记：给已有笔记补 `Materials/` 骨架（只补缺失） |
+| `--drafts` | 与 `--materials` 合用，连 `body.md` / `proof.md` 一起补 |
 | `--push` | 建 GitHub 远程并推送；不给只建本地仓库 |
 | `--dry-run` | 只预览将执行的动作，不写文件、不建仓库 |
+| `--self-test` | 跑资料骨架的自检（合成一本小书，验编号、字段、幂等） |
 
 `--template`、`--outline`、`--levels`、`--abbreviation` 都要跟一个值；笔记名是唯一的非选项参数。
 
@@ -41,15 +44,38 @@ python new_note.py MyNote --outline outline.md --intro --summary
 
 模板含 `Source.md` 时启用资料骨架。缩写从 `--abbreviation`、大纲头部 `abbreviation:` 或交互输入获取，须由用户按所选版本核定；使用 ASCII 字母开头，可含数字、下划线与连字符。不从笔记名猜造书籍缩写，缺缩写在写入前停止。
 
-资料模式目前仅支持 `levels: chapter, section, subsection`。三层分别对应原书章、§、目。目录或叶子名前的显式数字用于编号，无前缀按同级顺序自动编号；正整数且目编号必须唯一，人工核对后固定。TeX 仍采用原大纲的标题路径，不因资料编号重排。
+编号与 md 的写法只认 `.workbuddy/refs/REF-content-materials.md`，实现在同目录的 `materials.py`。三种结构各有编号形态：
 
-- `Source.md`：书名、语言、版次/年份、出版社、PDF 标识与缩写。未知信息待填写。
-- `缩写_Content.md`：输入目录正文与 TeX/资料绑定；输入头部元信息剥离，不复制本地模板路径。无大纲时仅生成待核对目录。
-- `Materials/Cxx/Sxx/Nxx/images/`：来源截图，先保存后发送。
-- `body.md`、`proof.md`：分别保存正文和证明的首次完整输出与最终采用稿。
-- `record.md`：PDF 页序号、印刷页码、证明位置、待核对问题。
-- `Materials/Cxx/Sxx/review.md`：每行一目，各审核阶段默认未检查。
+| 书上结构 | 写法 | 资料编号 |
+|---|---|---|
+| 章-节-目 | 大纲三层 | `C01/S01/N01` |
+| 章-目（该章无 §） | 大纲两层，或三层并在头部写 `direct: 1` | `C01/N01` |
+| 章内附录 | 该章下的 `Appendix_<Title>` 子目录 | `C01/A01/N01` |
+| 书级附录 | 顶层 `Appendix_<Title>` 节点 | `A01/N01` |
 
-程序只补缺失资料文件，不覆盖已有稿件和核对表；扩展目录时须人工同步核对表与绑定。习题不计入正文资料。`Materials/` 中的 body、proof、record、review、images/.gitkeep 与截图均允许 Git 版本跟踪，随私有仓库备份，克隆恢复已提交资料。新书不复制模板 Materials 或 BOOK_Content.md，而是按自身大纲可靠重建资料，避免模板样例污染。含来源材料的项目须保持私有。
+`direct: 1, 3` 里的章号是顶层节点序号（1 起，不计附录）。附录目录不补编号前缀。
+
+建出来的东西：
+
+- `Materials/C##/S##/N##/images/`：来源截图目录，建时放一个 `.gitkeep` 占位。
+- `body.md`、`proof.md`：正文草稿与证明稿的「首次完整输出 / 最终采用稿」两栏。
+- `record.md`：`TeX`、`印作`、`来源PDF`、`章级来源` 由工具从大纲与 `Source.md` 的「覆盖」条目算出；`PDF 页序号`、`印刷页码` 写 `待填写`；法文来源补 `原题：待填写`；证明与待核对写 `未检查`。字段与顺序照规范，缺依据的字段留空不删行。
+- `Materials/C##/S##/review.md`：每行一目，十个审核阶段默认「未检查」。
+- `<缩写>_Content.md`：**不在这里生成**，由 `.workbuddy/tools/content_catalog.py` 从台账算，本工具只调用它；找不到那个脚本时打印要跑的命令，不另写一份格式。
+
+只补缺失：已存在的 `record.md`、`review.md`、`body.md`、`proof.md` 一律不动，可以反复跑。习题不计入正文资料。新书不复制模板 Materials 或 BOOK_Content.md，按自身大纲重建，避免模板样例污染。含来源材料的项目须保持私有。
+
+`Source.md` 是书名、语言、版次/年份、出版社、PDF 标识与缩写；`record.md` 的 `来源PDF` 与 `章级来源` 就是从它的「覆盖」条目读出来的，改版次或换分册后要同步改它再重跑。`Materials/` 下的 body、proof、record、review、images 与截图随私有仓库入库，克隆可恢复。
+
+## 给已有笔记补骨架
+
+```bash
+python new_note.py --materials Integral_Theory --dry-run   # 先看会补什么
+python new_note.py --materials Integral_Theory             # 再补
+```
+
+补三类：每目缺的 `images/` 占位、每节缺的 `review.md`、以及重跑 `content_catalog.py` 刷新 `<缩写>_Content.md`。**不新建 `record.md`** —— 没有台账就不知道 TeX 路径，凭空补会把编号与正文绑错；这类缺口在输出里以 `!` 列出留给人工。缩写缺省时从 `<缩写>_Content.md` 文件名或 `Source.md` 的「项目资料标识」读。
+
+`body.md` / `proof.md` 默认不补（有的书按写作流程第一次落盘时才建），要补加 `--drafts`。
 
 不含 `Source.md` 的模板保持原层级流程。本功能不迁移已有笔记，不删除既有正文；历史材料后补。

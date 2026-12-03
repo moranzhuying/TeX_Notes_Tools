@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""materials.py — `Materials/` 的目录骨架与 md 生成。
+
+格式判据只看 `.workbuddy/refs/REF-content-materials.md`（写作流程见 REF-writing-workflow.md），
+本模块不另立规则。三件事：
+
+1. `entries_from_outline`  —— 大纲树 → 资料目清单（C##/S##/N##、章直挂目 C##/N##、附录 A##）
+2. `build`                 —— 按清单建目录与 md（只补缺失，不覆盖已有登记）
+3. `fill_existing`         —— 对已有书补齐骨架缺口（images/、review.md 等）
+
+生成的文件与写法：
+
+    Materials/C##/S##/N##/images/           空目录占位（.gitkeep）
+    Materials/C##/S##/N##/body.md           正文草稿（首次完整输出 / 最终采用稿）
+    Materials/C##/S##/N##/proof.md          证明稿
+    Materials/C##/S##/N##/record.md         处理记录，字段与顺序照规范
+    Materials/C##/S##/review.md             一节一表，各审核阶段默认「未检查」
+    <缩写>_Content.md                        由 content_catalog.py 从台账生成，本模块只调用
+
+`record.md` 里能从仓库自身推出来的字段就填好：`TeX`、`印作`（文件名去编号、下划线换空格）、
+`来源PDF` 与 `章级来源`（读 `Source.md` 的「覆盖」条目）；页码类没有依据，写「待填写」。
+"""
+from __future__ import annotations
+
+import re
+
+#: review.md 的列，顺序即规范里的顺序；改这里等于改所有新书的核对表
+REVIEW_COLUMNS = ("目编号", "标题", "TeX", "正文整理", "来源对照", "数学审核",
+                  "证明回填", "总结导引", "疑点", "结论")
+
+STATUS = "未检查"
+PENDING = "待填写"
+
+#: record.md 的字段顺序（规范第二节）。新增字段加在这里，`record_text` 会自动跟。
+RECORD_FIELDS = ("TeX", "PDF 页序号", "印刷页码", "印作", "原题",
+                 "证明位置与待补事项", "待核对问题", "来源PDF", "章级来源",
+                 "来源定位层级", "页图裁切")
+
+_NUM_PREFIX = re.compile(r"^\d+_")
+_APPENDIX = re.compile(r"^Appendix", re.I)
+
+
+def is_appendix(name):
+    """目录名是否附录（规范：`Appendix_<Title>`，排在该章最后一节之后）。"""
+    return bool(_APPENDIX.match(name))
+
+
+def strip_number(name):
+    """`3_Witt_polynomials` → `Witt_polynomials`。"""
+    return _NUM_PREFIX.sub("", name)
+
+
+def printed_title(dir_name):
+    """目录名 → `印作`：去编号前缀，下划线换空格（规范：与 .tex 文件名一致）。"""
+    return strip_number(dir_name).replace("_", " ").strip()
+
+
+def numbered_name(node, index):
+    """目录/文件名：显式 `3_xxx` 照用；附录不补号；其余按层内序号补。
+
+    附录按规范写成 `Appendix_<Title>`，补上数字会让「排在最后一节之后」这条判据失效，
+    也会让 `Materials/C01/A01` 与 TeX 目录对不上。
+    """
+    name = node["name"]
+    if _NUM_PREFIX.match(name) or is_appendix(name):
+        return name
+    return f"{index}_{name}"
+
+
+# ---------------------------------------------------------------- Source.md
+
+def _section_blocks(text):
+    """把 Source.md 按 `## 标题` 切成 [(标题, [行])]。"""
+    blocks, title, buf = [], None, []
+    for ln in text.splitlines():
+        if ln.startswith("## "):
+            if title is not None:
+                blocks.append((title, buf))
+            title, buf = ln[3:].strip(), []
+        elif title is not None:
+            buf.append(ln)
+    if title is not None:
+        blocks.append((title, buf))
+    return blocks
+
+
+_COVER = re.compile(r"原C(\d+)\s*[；;]\s*笔记C(\d+)")
+
+
+def read_source_map(text):
+    """读 `Source.md`，返回 {笔记章号: {"pdf": 册路径, "note": 章级来源, "lang": 语言}}。
+
+    依据是该文件既有的两样东西：每册一节，节内 `- PDF标识：00_Bourbaki/…` 给册路径，
+    `- 覆盖：` 下的条目 `E 原C01；笔记C01` 给「原书哪一章 → 笔记哪一章」。没有覆盖条目
+    （模板占位文件）时返回空表，调用方据此写「未检查」。
+    """
+    out = {}
+    for title, lines in _section_blocks(text):
+        pdf, lang, items = "", "", []
+        for ln in lines:
+            s = ln.strip()
+            if s.startswith("- PDF标识："):
+                pdf = s.split("：", 1)[1].split("·")[0].strip()
+            elif s.startswith("- 语言："):
+                lang = s.split("：", 1)[1].strip()
+            elif s.startswith("- ") and _COVER.search(s):
+                items.append(s[2:].strip())
+        for item in items:
+            m = _COVER.search(item)
+            if not m:
+                continue
+            c = int(m.group(2))
+            note = item.strip()      # 原样保留「（代数章偏移+4）」这类限定，与既有台账一致
+            out[c] = {"pdf": pdf, "note": note, "lang": lang}
+    return out
+
+
+# ---------------------------------------------------------------- 文件内容
+
+def record_text(ident, tex, title, src=None):
+    """`record.md` 全文。`src` 是 `read_source_map()` 的一项，缺信息就写「未检查」。"""
+    src = src or {}
+    values = {
+        "TeX": tex,
+        "PDF 页序号": PENDING,
+        "印刷页码": PENDING,
+        "印作": title,
+        "原题": PENDING if "法文" in (src.get("lang") or "") else "",
+        "证明位置与待补事项": STATUS,
+        "待核对问题": STATUS,
+        "来源PDF": src.get("pdf") or STATUS,
+        "章级来源": src.get("note") or STATUS,
+        "来源定位层级": "",
+        "页图裁切": "",
+    }
+    lines = [f"# {ident} 处理记录", ""]
+    for f in RECORD_FIELDS:
+        if values.get(f):
+            lines.append(f"- {f}：{values[f]}")
+    return "\n".join(lines) + "\n"
+
+
+def review_text(rows):
+    """一节/一附录的 `review.md`。`rows` 是 [(目编号, 标题, TeX)]。"""
+    head = "| " + " | ".join(REVIEW_COLUMNS) + " |\n"
+    sep = "|" + "---|" * len(REVIEW_COLUMNS) + "\n"
+    body = "".join(
+        f"| {ident} | {title} | {tex} | " + " | ".join([STATUS] * 7) + " |\n"
+        for ident, title, tex in rows)
+    return head + sep + body
+
+
+def body_text(ident):
+    return f"# {ident} 正文\n\n## 首次完整输出\n\n## 最终采用稿\n"
+
+
+def proof_text(ident):
+    return f"# {ident} 证明\n\n## 首次完整输出\n\n## 最终采用稿\n"
+
+
+# ---------------------------------------------------------------- 大纲 → 清单
+
+class MaterialsError(Exception):
+    """大纲结构没法映射成资料编号，由调用方打印。"""
+
+
+def entries_from_outline(tree, levels, direct=()):
+    """大纲树 → 资料目清单。每条是 dict：code / dir / tex / title / ident / review。
+
+    编号规则（`levels` 只用来判断结构有几层，不决定编号）：
+
+    - 三层（章-节-目）：`C##/S##/N##`；
+    - 两层（章-目，书上无 §）：`C##/N##`；
+    - `direct` 列出的章（1 起，不含附录），即便三层也按章直挂目编号；
+    - 顶层附录节点：`A##/N##`；章内附录节点（节位，名字以 Appendix 开头）：`C##/A##/N##`。
+
+    `direct` 与 `depth` 的关系由 `new_note.build_content` 保持一致：章直挂目的章，其子节点
+    就是目级 `.tex`，中间不建节目录。
+    """
+    depth = len(levels)
+    if depth < 2:
+        raise MaterialsError(
+            "资料模式至少要两层大纲（章-目 或 章-节-目）；只有一层时目直接就是正文文件，"
+            "没有可登记的资料层")
+
+    out, c_no, a_root = [], 0, 0
+    for node in tree:
+        name = node["name"]
+        if is_appendix(name):
+            a_root += 1
+            a = a_root
+            for n, child in enumerate(node["children"], 1):
+                if child["children"]:
+                    raise MaterialsError(
+                        f"顶层附录 {name} 下面还有一层子目录；书级附录按 `Materials/A{a:02d}/N##` "
+                        f"平铺，请把附录里的目直接写在大纲的下一层")
+                out.append(_entry(f"A{a:02d}", None, n, child,
+                                  (name, numbered_name(child, n))))
+            continue
+
+        c_no += 1
+        c = c_no
+        if node.get("direct") or c in direct or depth == 2:
+            for n, child in enumerate(node["children"], 1):
+                if child["children"]:
+                    raise MaterialsError(
+                        f"第 {c} 章被标成章直挂目，但目 {child['name']} 下面还有一层；"
+                        f"章直挂目时目下面不能再有子目录")
+                out.append(_entry(f"C{c:02d}", None, n, child,
+                                  (name, numbered_name(child, n))))
+            continue
+
+        s_no = a_in_c = 0
+        for sec in node["children"]:
+            if is_appendix(sec["name"]):
+                a_in_c += 1
+                kind, s = "A", a_in_c
+            else:
+                s_no += 1
+                kind, s = "S", s_no
+            sec_dir = numbered_name(sec, s)
+            for n, item in enumerate(sec["children"], 1):
+                out.append(_entry(f"C{c:02d}", (kind, s), n, item,
+                                  (name, sec_dir, numbered_name(item, n))))
+    return out
+
+
+def _entry(chapter_code, section, n, leaf, path_parts):
+    """拼一条清单：`Materials/C01/S01/N01` 与对应 TeX 路径。"""
+    if section:
+        kind, s = section
+        dir_rel = f"{chapter_code}/{kind}{s:02d}/N{n:02d}"
+    else:
+        dir_rel = f"{chapter_code}/N{n:02d}"
+    leaf_name = path_parts[-1]
+    tex = "/".join(["Content", *path_parts[:-1], f"{leaf_name}.tex"])
+    ident_tail = dir_rel.replace("/", "-")
+    return {
+        "code": dir_rel,
+        "dir": dir_rel,
+        "review": dir_rel.rsplit("/", 1)[0],
+        "tex": tex,
+        "title": printed_title(leaf_name),
+        "ident": None,          # 缩写由 build() 补
+        "_ident_tail": ident_tail,
+        # 书级附录 A## 不挂到某一章，来源两栏只能写「未检查」
+        "_chapter": (int(chapter_code[1:]) if chapter_code[0] == "C" else None),
+        "_name": leaf_name,
+    }
+
+
+# ---------------------------------------------------------------- 落盘
+
+def build(materials_dir, entries, abbr, source_map=None, drafts=True,
+          dry=False, log=print):
+    """按清单建目录与 md。**只建缺失的**，已存在的登记一律不动。
+
+    返回 (created, skipped)：created 是新建的相对路径，skipped 是已存在而跳过的。
+    """
+    source_map = source_map or {}
+    materials_dir = _p(materials_dir)
+    created, skipped = [], []
+
+    def mk(path, text, why=""):
+        rel = path.relative_to(materials_dir).as_posix()
+        if path.exists():
+            skipped.append(rel)
+            return
+        created.append(rel + (f"（{why}）" if why else ""))
+        if not dry:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="")
+
+    reviews = {}
+    for e in entries:
+        d = materials_dir / e["dir"]
+        ident = f"{abbr}-{e['_ident_tail']}"
+        src = source_map.get(e["_chapter"])
+        mk(d / "images" / ".gitkeep", "")
+        mk(d / "record.md", record_text(ident, e["tex"], e["title"], src))
+        if drafts:
+            mk(d / "body.md", body_text(ident))
+            mk(d / "proof.md", proof_text(ident))
+        reviews.setdefault(e["review"], []).append(
+            (ident, e["_name"], e["tex"]))
+
+    for rel, rows in reviews.items():
+        rows.sort(key=lambda r: r[0])
+        mk(materials_dir / rel / "review.md", review_text(rows))
+
+    log(f"  {'将新建' if dry else '已新建'} {len(created)} 项，"
+        f"已存在跳过 {len(skipped)} 项")
+    return created, skipped
+
+
+def _p(value):
+    from pathlib import Path
+    return Path(value)
+
+
+# ---------------------------------------------------------------- 已有书补齐
+
+_CODE_DIR = re.compile(r"^(C\d{2}|A\d{2})(?:/(S\d{2}|A\d{2}))?(?:/N(\d{2}))?$")
+
+
+def scan_existing(materials_dir):
+    """读出已有资料树。返回 [(相对目录, 章号, 节型, 节号, 目号, record 的 TeX)]。
+
+    只认规范里的三种形状：`C##/S##/N##`、`C##/A##/N##`、`C##/N##`、`A##/N##`。
+    """
+    materials_dir = _p(materials_dir)
+    out = []
+    for rec in sorted(materials_dir.rglob("record.md")):
+        rel = rec.parent.relative_to(materials_dir).as_posix()
+        m = _CODE_DIR.match(rel)
+        if not m:
+            continue
+        tex = ""
+        try:
+            for ln in rec.read_text(encoding="utf-8", errors="replace").splitlines():
+                if ln.startswith("- TeX："):
+                    tex = ln.split("：", 1)[1].strip()
+                    break
+        except OSError:
+            pass
+        out.append((rel, m.group(1), m.group(2), m.group(3), tex))
+    return out
+
+
+def _title_from_tex(tex):
+    """TeX 路径 → 目录名（review.md 的「标题」列）。`…/1_X.tex` 与 `…/1_X/index.tex` 都给 `1_X`。"""
+    tail = tex.rstrip("/").rsplit("/", 1)[-1]
+    stem = tail[:-4] if tail.endswith(".tex") else tail
+    if stem == "index":
+        stem = tex.rstrip("/").rsplit("/", 2)[-2]
+    return stem or tex
+
+
+def fill_existing(materials_dir, abbr, drafts=False, dry=False, log=print):
+    """给已有书补齐骨架：每目 `images/`、每节 `review.md`；`drafts` 为真才补 body/proof。
+
+    不新建 `record.md` —— 没有台账就不知道 TeX 路径，凭空补一份会把编号与正文绑错；
+    这类缺口在返回值的 `manual` 里列出，留给人工。
+    返回 (created, skipped, manual)。
+    """
+    materials_dir = _p(materials_dir)
+    rows = scan_existing(materials_dir)
+    if not rows:
+        raise MaterialsError(f"{materials_dir} 下没有可识别的台账（record.md）")
+
+    created, skipped, manual = [], [], []
+    reviews = {}
+    for rel, c_code, s_code, n_code, tex in rows:
+        if not n_code:
+            parent = materials_dir / rel
+            has_children = any(p.is_dir() and re.match(r"^N\d{2}$", p.name)
+                               for p in parent.iterdir())
+            if has_children or tex.endswith("/index.tex"):
+                # 节下已挂目；或正文直接写在节的 index.tex 里（节即叶子），两种都正常
+                continue
+            manual.append(f"{rel}：只有节级记录、下面没有目目录，未处理")
+            continue
+        d = materials_dir / rel
+        ident = f"{abbr}-{rel.replace('/', '-')}"
+
+        def mk(path, text):
+            r = path.relative_to(materials_dir).as_posix()
+            if path.exists():
+                skipped.append(r)
+                return
+            created.append(r)
+            if not dry:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="")
+
+        # `.gitkeep` 只为让 Git 记住空目录：目录已有页图时不必再放
+        img = d / "images"
+        if not img.is_dir() or not any(img.iterdir()):
+            mk(img / ".gitkeep", "")
+        if drafts:
+            mk(d / "body.md", body_text(ident))
+            mk(d / "proof.md", proof_text(ident))
+        review_rel = rel.rsplit("/", 1)[0]
+        reviews.setdefault(review_rel, []).append(
+            (ident, _title_from_tex(tex) or rel.rsplit("/", 1)[1], tex))
+
+    for rel, items in reviews.items():
+        items.sort(key=lambda r: r[0])
+        p = materials_dir / rel / "review.md"
+        r = p.relative_to(materials_dir).as_posix()
+        if p.exists():
+            skipped.append(r)
+            continue
+        created.append(r)
+        if not dry:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(review_text(items), encoding="utf-8", newline="")
+
+    log(f"  {'将补' if dry else '已补'} {len(created)} 项，已存在 {len(skipped)} 项"
+        + (f"，需人工 {len(manual)} 项" if manual else ""))
+    return created, skipped, manual
+
+
+# ---------------------------------------------------------------- 自检
+
+def self_test():
+    """合成一本小书跑一遍：编号、字段顺序、review 列、幂等、章直挂目与附录。"""
+    import tempfile
+    from pathlib import Path
+
+    def node(name, kids=(), direct=False):
+        n = {"name": name, "label": name, "children": list(kids)}
+        if direct:
+            n["direct"] = True
+        return n
+
+    fails = []
+
+    def check(name, cond, extra=""):
+        if not cond:
+            fails.append(name + (f"（{extra}）" if extra else ""))
+
+    tree = [
+        node("1_Chapter", [node("1_Sec", [node("1_item_a"), node("2_item_b")]),
+                           node("Appendix_X", [node("1_item_c")])]),
+        node("2_Flat", [node("1_item_d"), node("2_item_e")], direct=True),
+        node("Appendix_A", [node("1_item_f")]),
+    ]
+    entries = entries_from_outline(tree, ["chapter", "section", "subsection"])
+    codes = [e["code"] for e in entries]
+    expect = ["C01/S01/N01", "C01/S01/N02", "C01/A01/N01",
+              "C02/N01", "C02/N02", "A01/N01"]
+    check("编号", codes == expect, ", ".join(codes))
+
+    source = (
+        "## Vol One\n\n- 语言：英文\n- PDF标识：00_Bourbaki/vol1.pdf · 300p · sha1:aa\n"
+        "- 覆盖：\n  - A 原C01；笔记C01\n  - A 原C02；笔记C02\n")
+    smap = read_source_map(source)
+    check("来源PDF 解析", smap.get(1, {}).get("pdf") == "00_Bourbaki/vol1.pdf")
+    check("章级来源 解析", smap.get(2, {}).get("note") == "A 原C02；笔记C02")
+
+    with tempfile.TemporaryDirectory() as td:
+        mat = Path(td) / "Materials"
+        created, _ = build(mat, entries, "TST", smap, dry=False, log=lambda *_: None)
+        rec = (mat / "C01/S01/N01/record.md").read_text(encoding="utf-8")
+        order = [ln.split("：")[0][2:] for ln in rec.splitlines() if ln.startswith("- ")]
+        want = ["TeX", "PDF 页序号", "印刷页码", "印作", "证明位置与待补事项",
+                "待核对问题", "来源PDF", "章级来源"]
+        check("record 字段顺序", order == want, " / ".join(order))
+        check("record 印作", "- 印作：item a" in rec)
+        check("record 台号前缀", "# TST-C01-S01-N01 处理记录" in rec)
+        rev = (mat / "C01/S01/review.md").read_text(encoding="utf-8")
+        check("review 表头", rev.splitlines()[0] == "| " + " | ".join(REVIEW_COLUMNS) + " |")
+        check("review 行", "| TST-C01-S01-N02 | 2_item_b |" in rev)
+        check("书级附录", (mat / "A01/N01/record.md").is_file())
+        check("章直挂目", (mat / "C02/N01/record.md").is_file())
+        check("章直挂目不建节目录", not (mat / "C02/S01").exists())
+
+        created2, skipped2 = build(mat, entries, "TST", smap, dry=False, log=lambda *_: None)
+        check("幂等", created2 == [] and len(skipped2) >= len(created),
+              f"第二次新建 {len(created2)} 项")
+
+        import shutil
+        shutil.rmtree(mat / "C01/S01/N01/images")
+        (mat / "C01/S01/review.md").unlink()
+        filled, _s, manual = fill_existing(mat, "TST", log=lambda *_: None)
+        check("补齐只补缺口",
+              sorted(filled) == ["C01/S01/N01/images/.gitkeep", "C01/S01/review.md"],
+              ", ".join(filled))
+        check("补齐无人工项", manual == [])
+
+    print("自检", "通过" if not fails else "不通过",
+          f"（{len(entries)} 目）" if not fails else "：" + "；".join(fails))
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(self_test())

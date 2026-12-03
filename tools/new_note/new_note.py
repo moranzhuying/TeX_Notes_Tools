@@ -17,12 +17,15 @@ new_note.py — 从模板创建一本新笔记
 ----
     python new_note.py                        # 交互式引导
     python new_note.py <笔记名>                # 只建本地仓库（不生成章节骨架）
-    python new_note.py <笔记名> --push         # 同时建 GitHub 仓库并推送
+    python new_note.py <笔记名> --push         # 同时建 GitHub 远程并推送
     python new_note.py <笔记名> --template <目录>
     python new_note.py <笔记名> --outline <大纲.md>  # 按 md 大纲生成骨架
     python new_note.py <笔记名> --outline <大纲.md> --levels textbook
     python new_note.py <笔记名> --outline <大纲.md> --intro --summary
     python new_note.py <笔记名> --dry-run      # 只显示将要做什么
+    python new_note.py --materials <笔记>       # 给已有笔记补 Materials 骨架（只补缺）
+    python new_note.py --materials <笔记> --dry-run   # 先看会补什么
+    python new_note.py --self-test            # 资料骨架的自检
 
 大纲 md 的写法
 --------------
@@ -34,6 +37,8 @@ new_note.py — 从模板创建一本新笔记
     name: MyNote
     template: Math-Note
     levels: chapter, section, subsection
+    direct: 1
+    abbreviation: ABC
     ---
 
     # Description_of_Formal_Mathematic | 数学的形式化描述
@@ -41,7 +46,20 @@ new_note.py — 从模板创建一本新笔记
     ### Terms | 项
     ### Formative_constructions | 合式构造
 
-元信息块里可写的键：`name`（笔记名）、`template`（模板目录名）、`levels`（层级命令）。
+元信息块里可写的键：`name`（笔记名）、`template`（模板目录名）、`levels`（层级命令）、
+`direct`（章直挂目的章号，见下）、`abbreviation`（书籍缩写）。
+
+章直挂目与附录（direct）
+------------------------
+书上有「该章没有 §、目直接挂章」的情形（积分论第 I 章），以及书级附录。两件事都靠结构
+表达，不靠猜：
+
+- `direct: 1, 3` —— 第 1、3 章（顶层节点序号，1 起，不计附录）的目直接挂在章下：
+  `Content/<章>/<k>_<目>.tex`，资料编号随之变成 `Materials/C01/N01`（没有 `S##`）。
+- 顶层节点名以 `Appendix` 开头 —— 书级附录，目平铺在它下面（`Materials/A01/N01`）；
+  章内附录写作该章的一个子目录（`Content/<章>/Appendix_<Title>/`），资料编号是
+  `Materials/C##/A##/N01`。
+- 附录目录**不补编号前缀**（规范：`Appendix_<Title>`，排在该章最后一节之后）。
 
 层级命令（levels）
 ------------------
@@ -110,6 +128,26 @@ section`、3 层→`chapter, section, subsection`、4 层及以上→`part` 起�
 
 对**已有的笔记**做同样的调整，走工具面板的「笔记工具 (note_tools.py) → 补导引与小结」：
 它扫描 `Content/` 现有结构、按层推断层级命令，只补缺、不覆盖已有文件，可以反复跑。
+
+资料骨架（Materials）
+---------------------
+模板带 `Source.md` 时，建笔记会同时建 `Materials/`。编号与 md 的写法一律照
+`.workbuddy/refs/REF-content-materials.md`，实现在 `materials.py`：
+
+    Materials/C01/S01/N01/{images,body.md,proof.md,record.md}   章-节-目
+    Materials/C01/N01/{…}                                       章直挂目（书上无 §）
+    Materials/C01/A01/N01/{…}                                   章内附录
+    Materials/A01/N01/{…}                                       书级附录
+    Materials/C01/S01/review.md                                 一节一表
+
+- `record.md` 里能从仓库自身推出来的字段直接填好：`TeX`、`印作`（文件名去编号、下划线换空格）、
+  `来源PDF` 与 `章级来源`（读 `Source.md` 的「覆盖」条目）。页码没有依据，写「待填写」；
+  法文来源补一行 `原题：待填写`。
+- `<缩写>_Content.md` 不在这里生成：它由 `.workbuddy/tools/content_catalog.py` 从台账算，
+  本工具只调用它。两处各写一份格式正是当初跑偏的原因。
+- 只补缺失：已存在的 `record.md`、`review.md`、`body.md` 一律不动，可以反复跑。
+- `--materials <笔记>` 对已有笔记补骨架（每目 `images/`、每节 `review.md`、重生成 Content.md），
+  不新建 `record.md` —— 没有台账就不知道 TeX 路径，补了会把编号与正文绑错。
 """
 import os
 import re
@@ -117,6 +155,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import materials as mt  # noqa: E402 —— Materials 的编号与 md 写法只在 materials.py 里
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -521,27 +562,69 @@ def parse_indent_outline(text):
     return stack[0][1]
 
 
+def parse_direct(spec):
+    """`direct: 1, 3` → {1, 3}。章号从 1 起，不计附录。"""
+    return {int(p) for p in re.split(r"[,，;；\s]+", spec or "") if p.isdigit()}
+
+
+def apply_direct(tree, nums):
+    """标出「目直挂」的节点，并处理书级附录。
+
+    两种情形，标记后 `build_content` 不再建中间目录，`content_files` 的预览与
+    `materials.entries_from_outline` 的编号（`C##/N##`、`A##/N##`）三处口径一致：
+
+    - `direct: 1, 3` 列出的章：书上这几章没有 §，目直接挂章；
+    - 顶层附录节点：规范里书级附录就是 `Materials/A##/N##` 平铺，目直接挂附录。
+    """
+    c, seen = 0, set()
+    for node in tree:
+        if mt.is_appendix(node["name"]):
+            if node["children"] and not any(k["children"] for k in node["children"]):
+                node["direct"] = True
+            continue
+        c += 1
+        if c not in nums:
+            continue
+        seen.add(c)
+        node["direct"] = True
+        for child in node["children"]:
+            if child["children"]:
+                raise OutlineError(
+                    f"第 {c} 章（{node['name']}）标为章直挂目，但目 {child['name']} 下面还有一层；"
+                    f"章直挂目时目下不能再分节")
+    missing = nums - seen
+    if missing:
+        raise OutlineError("direct 指向不存在的章号："
+                           + "、".join(str(x) for x in sorted(missing)))
+
+
 def read_outline_file(path):
     """读大纲文件并解析。返回 (meta, 树, 层级命令列表 或 None)。
 
     Markdown 标题式与旧的缩进式都认：文件里有 `# 标题` 就是前者。
     md 里写了 levels 就直接解析出来返回（**层数是否与结构相符留给调用方判定** ——
     那里能给出「按结构应为 X」的建议，比在这里硬报错有用）；没写则返回 None。
+    头部写了 `direct:` 时顺手把章直挂目标到大纲节点上。
     """
     text = Path(path).read_text(encoding="utf-8")
     meta, body = parse_front_matter(text)
     if any(HEADING_RE.match(ln) for ln in text.splitlines()):
         tree, _depth = parse_md_outline(body)
+        apply_direct(tree, parse_direct(meta.get("direct")))
         spec = meta.get("levels", "")
         return meta, tree, (resolve_levels(spec) if spec else None)
 
     tree = parse_indent_outline(body)
+    apply_direct(tree, set())
     return meta, tree, list(LEGACY_LEVELS)
 
 
 def numbered_name(node, index):
-    """给目录/文件名补编号前缀：显式写了 `3_xxx` 就照用，否则按层内序号补。"""
-    return node["name"] if re.match(r"^\d+_", node["name"]) else f"{index}_{node['name']}"
+    """目录/文件名补编号：显式 `3_xxx` 照用、附录不补号、其余按层内序号补。
+
+    实现在 `materials.py`（资料编号要跟 TeX 目录名对齐，两边不能各写一份）。
+    """
+    return mt.numbered_name(node, index)
 
 
 _LATEX_ESCAPE = {
@@ -578,8 +661,14 @@ def content_files(tree, levels, with_intro=False, with_summary=False):
         if with_intro and i == 0 and levels[i] != "-":
             out.append(f"Content/{here}/{INTRO_FILE}   （{level_prefix(levels[i])}导引）")
         out.append(f"Content/{here}/index.tex")
+        direct = node.get("direct") and i < depth - 1
         for k, child in enumerate(node["children"], 1):
-            walk(child, here, i + 1, k)
+            if direct:                       # 章直挂目：子节点就是目级 .tex
+                cmd = levels[depth - 1]
+                mark = f"   \\{cmd}" if cmd != "-" else "   （无标题）"
+                out.append(f"Content/{here}/{numbered_name(child, k)}.tex{mark}")
+            else:
+                walk(child, here, i + 1, k)
         if with_summary and levels[i] != "-":
             out.append(f"Content/{here}/{SUMMARY_DIR}/index.tex   （{level_prefix(levels[i])}小结）")
             out.append(f"Content/{here}/{SUMMARY_DIR}/intro.tex")
@@ -625,6 +714,16 @@ def build_content(content_dir, tree, levels, with_intro=False, with_summary=Fals
     """
     depth = len(levels)
 
+    def emit_leaf(node, prefix, index, pending, cmd):
+        """写一个目级 `.tex`，返回该文件的 `\\input` 行。"""
+        name = numbered_name(node, index)
+        title = title_cmd(cmd, node["label"] or name)
+        body = pending + ([title] if title else [])
+        pending.clear()
+        write_text_file(content_dir / f"{prefix}/{name}.tex",
+                        ("\n".join(body) + "\n\n") if body else "")
+        return f"\\input{{./Content/{prefix}/{name}}}"
+
     def emit(node, prefix, i, index, pending):
         name = numbered_name(node, index)
         label = node["label"] or name
@@ -632,18 +731,20 @@ def build_content(content_dir, tree, levels, with_intro=False, with_summary=Fals
         title = title_cmd(levels[i], label)
 
         if i == depth - 1:                                    # 叶子：一个 .tex
-            body = pending + ([title] if title else [])
-            pending.clear()
-            path = content_dir / f"{here}.tex"
-            write_text_file(path, ("\n".join(body) + "\n\n") if body else "")
-            return f"\\input{{./Content/{here}}}"
+            return emit_leaf(node, prefix, index, pending, levels[i])
 
         cur = content_dir / here                              # 目录
         cur.mkdir(parents=True, exist_ok=True)
         if title and i > 0:
             pending.append(title)
-        inputs = [emit(child, here, i + 1, k, pending)
-                  for k, child in enumerate(node["children"], 1)]
+        if node.get("direct") and i < depth - 1:
+            # 章直挂目：该章的子节点就是目级文件，中间不建节目录
+            leaf_cmd = levels[depth - 1]
+            inputs = [emit_leaf(child, here, k, pending, leaf_cmd)
+                      for k, child in enumerate(node["children"], 1)]
+        else:
+            inputs = [emit(child, here, i + 1, k, pending)
+                      for k, child in enumerate(node["children"], 1)]
 
         head, tail = [], []
         if with_intro and i == 0 and levels[i] != "-":
@@ -722,60 +823,53 @@ def rewrite_main_tex(main_tex, name, chapters, top_cmd=None):
 # ---------------------------------------------------------------- 资料归档
 
 def material_entries(tree, levels):
-    """三级正文大纲绑定到固定章、节、目编号；不改变 TeX 路径。"""
-    if levels != ["chapter", "section", "subsection"]:
-        raise OutlineError("资料归档需要 chapter, section, subsection 三级正文大纲")
-    entries = []
-    seen = set()
-    for c, chapter in enumerate(tree, 1):
-        cn = numbered_name(chapter, c)
-        for s, section in enumerate(chapter["children"], 1):
-            sn = numbered_name(section, s)
-            for n, item in enumerate(section["children"], 1):
-                nn = numbered_name(item, n)
-                code = tuple(int(value.split("_", 1)[0]) for value in (cn, sn, nn))
-                if min(code) < 1 or code in seen:
-                    raise OutlineError("正文资料编号必须为正整数且每目唯一")
-                seen.add(code)
-                entries.append((*code, item["label"] or nn,
-                                f"Content/{cn}/{sn}/{nn}.tex"))
-    return entries
+    """大纲 → 资料目清单（编号规则在 materials.py：C##/S##/N##、C##/N##、A##）。"""
+    try:
+        return mt.entries_from_outline(tree, levels)
+    except mt.MaterialsError as e:
+        raise OutlineError(str(e))
 
 
-def build_materials(target, abbreviation, entries, outline_text=None):
-    """只补缺失资料文件；不覆盖已保存的正文稿、证明稿或核对表。"""
-    def create(path, text):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            path.write_text(text, encoding="utf-8", newline="")
+def catalog_script():
+    """`<缩写>_Content.md` 的唯一生成器（`.workbuddy/tools/content_catalog.py`）。
 
-    sections = {}
-    bindings = []
-    for c, s, n, label, tex in entries:
-        code = f"C{c:02d}-S{s:02d}-N{n:02d}"
-        ident = f"{abbreviation}-{code}"
-        folder = target / "Materials" / f"C{c:02d}" / f"S{s:02d}" / f"N{n:02d}"
-        create(folder / "images" / ".gitkeep", "")
-        create(folder / "body.md", f"# {ident} 正文\n\n## 首次完整输出\n\n## 最终采用稿\n")
-        create(folder / "proof.md", f"# {ident} 证明\n\n## 首次完整输出\n\n## 最终采用稿\n")
-        create(folder / "record.md", f"# {ident} 处理记录\n\n- TeX：{tex}\n- PDF 页序号：待填写\n- 印刷页码：待填写\n- 证明位置与待补事项：未检查\n- 待核对问题：未检查\n")
-        safe_label = label.replace("|", "\\|").replace("\n", " ")
-        sections.setdefault((c, s), []).append(
-            f"| {ident} | {safe_label} | {tex} | 未检查 | 未检查 | 未检查 | 未检查 | 未检查 | 未检查 | 未检查 |")
-        bindings.append(f"| {ident} | {tex} | Materials/C{c:02d}/S{s:02d}/N{n:02d} |")
-    for (c, s), rows in sections.items():
-        create(target / "Materials" / f"C{c:02d}" / f"S{s:02d}" / "review.md",
-               "| 目编号 | 标题 | TeX | 正文整理 | 来源对照 | 数学审核 | 证明回填 | 总结导引 | 疑点 | 结论 |\n"
-               "|---|---|---|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + "\n")
-    if outline_text:
-        _, directory = parse_front_matter(outline_text)
-    else:
-        directory = "# 目录\n\n待保存并人工核对原书目录。\n"
-        for c, s, n, label, tex in entries:
-            directory += f"- C{c:02d}/S{s:02d}/N{n:02d}：{label}（{tex}）\n"
-    create(target / f"{abbreviation}_Content.md", directory.rstrip() +
-           "\n\n<!-- 以下为资料绑定，不是原书目录核定结果。编号建立后不随标题改名。 -->\n\n"
-           "| 目编号 | TeX | 资料目录 |\n|---|---|---|\n" + "\n".join(bindings) + "\n")
+    放在 `.workbuddy/` 不在 `Tools/`：它是项目私有工具，`Tools/` 要能单独发布。
+    找不到时降级为「打印命令」，不在这里另写一份格式 —— 两处各写一份正是当初跑偏的原因。
+    """
+    return WORKSPACE / ".workbuddy" / "tools" / "content_catalog.py"
+
+
+def run_catalog(target, abbreviation, dry=False):
+    """按台账重生成 `<缩写>_Content.md`。返回 (ok, 说明)。"""
+    script = catalog_script()
+    cmd = [sys.executable, "-X", "utf8", str(script),
+           "--root", str(target.parent), "--book", target.name,
+           "--abbr", abbreviation, "--title", target.name, "--write"]
+    hint = " ".join(f'"{c}"' if " " in c else c for c in cmd[-9:])
+    if not script.is_file():
+        return False, f"未找到 {script}；台账已建好，装回该脚本后跑：python -X utf8 {hint}"
+    if dry:
+        return True, f"将运行 content_catalog.py 生成 {abbreviation}_Content.md"
+    ok, out, err = sh(cmd)
+    if not ok:
+        return False, f"content_catalog.py 失败：{err or out}"
+    last = (out.strip().splitlines() or [""])[-1]
+    return True, last or "已生成"
+
+
+def build_materials(target, abbreviation, entries, dry=False):
+    """建 `Materials/` 骨架与 md（只补缺失），再生成 `<缩写>_Content.md`。"""
+    source = target / "Source.md"
+    smap = {}
+    if source.is_file():
+        smap = mt.read_source_map(source.read_text(encoding="utf-8"))
+    created, _skipped = mt.build(target / "Materials", entries, abbreviation,
+                                 smap, dry=dry)
+    for rel in created:
+        print(f"    ＋ Materials/{rel}")
+    ok, msg = run_catalog(target, abbreviation, dry)
+    print(f"  {'✓' if ok else '⚠'} {msg}")
+    return created
 
 
 # ---------------------------------------------------------------- 导引与小结
@@ -1315,9 +1409,8 @@ def interactive():
         return 1
 
     abbreviation = ask("书籍缩写（按所选版本前言核定）", meta.get("abbreviation", ""))
-    outline_text = Path(outline_path).read_text(encoding="utf-8") if outline_path and not paste else None
     return run(name, template, target, push, tree, levels, dry=False,
-               abbreviation=abbreviation, outline_text=outline_text,
+               abbreviation=abbreviation,
                with_intro=with_intro, with_summary=with_summary)
 
 
@@ -1339,8 +1432,7 @@ def bad_windows_name(name):
 
 
 def run(name, template, target, do_push, tree, levels, dry,
-        abbreviation=None, outline_text=None,
-        with_intro=False, with_summary=False):
+        abbreviation=None, with_intro=False, with_summary=False):
     levels = levels or []
     if not template.is_dir():
         print(f"✗ 模板目录不存在：{template}")
@@ -1418,11 +1510,22 @@ def run(name, template, target, do_push, tree, levels, dry,
               "\\mainmatter 下只剩空的 \\part")
 
     if dry:
+        if archive:
+            print("\n资料骨架（预演，只列不建）：")
+            src_text = (template / "Source.md").read_text(encoding="utf-8")
+            created, _ = mt.build(target / "Materials", entries, abbreviation,
+                                  mt.read_source_map(src_text), dry=True, log=print)
+            for rel in created[:12]:
+                print(f"    ＋ Materials/{rel}")
+            if len(created) > 12:
+                print(f"    …（其余 {len(created) - 12} 项）")
+            print(f"  {run_catalog(target, abbreviation, dry=True)[1]}")
         print("\n[预演] 未写入任何文件。")
         return 0
 
     if archive:
-        build_materials(target, abbreviation, entries, outline_text)
+        print("\n资料骨架：")
+        build_materials(target, abbreviation, entries, dry=False)
         source = target / "Source.md"
         source.write_text(source.read_text(encoding="utf-8").replace(
             "- 缩写：BOOK（占位，须按所选版本前言核定）",
@@ -1486,6 +1589,76 @@ def run(name, template, target, do_push, tree, levels, dry,
     return 0
 
 
+def read_abbr(note):
+    """读书籍缩写：先看已有的 `<缩写>_Content.md`，再看 `Source.md` 的「项目资料标识」。"""
+    note = Path(note)
+    hits = sorted(note.glob("*_Content.md"))
+    if len(hits) == 1:
+        return hits[0].name[: -len("_Content.md")]
+    src = note / "Source.md"
+    if src.is_file():
+        for ln in src.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"^[-*\s]*项目资料标识[：:]\s*([A-Za-z][A-Za-z0-9_-]*)", ln.strip())
+            if m:
+                return m.group(1)
+    return ""
+
+
+def fill_materials(note, abbreviation=None, dry=False, drafts=False):
+    """给已有笔记补齐 `Materials/` 骨架：每目 `images/`、每节 `review.md`、`<缩写>_Content.md`。
+
+    只补缺失，不动已有登记。不新建 `record.md`：没有台账就不知道 TeX 路径，
+    凭空补会把编号与正文绑错，这种缺口列出来留人工。
+    """
+    if not note:
+        print("✗ --materials 后面要给笔记目录名或路径")
+        return 1
+    p = Path(note)
+    if not p.is_dir():
+        root = notes_root()
+        cand = (root / note) if root else None
+        if not (cand and cand.is_dir()):
+            print(f"✗ 找不到笔记目录：{note}")
+            return 1
+        p = cand
+    if not (p / "Materials").is_dir():
+        print(f"✗ {p.name} 下没有 Materials/；新书请用 --outline 从大纲建")
+        return 1
+
+    abbr = (abbreviation or read_abbr(p)).strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", abbr or ""):
+        print("✗ 没拿到书籍缩写：用 --abbreviation 给，或让 Source.md 写着「项目资料标识：XXX」")
+        return 1
+
+    print(f"补齐 {p.name} 的资料骨架（缩写 {abbr}）：")
+    try:
+        created, skipped, manual = mt.fill_existing(
+            p / "Materials", abbr, drafts=drafts, dry=dry,
+            log=lambda *_: None)
+    except mt.MaterialsError as e:
+        print(f"  ✗ {e}")
+        return 1
+    if not created:
+        print("  （没有缺口，骨架已齐）")
+    imgs = [r for r in created if r.endswith("images/.gitkeep")]
+    revs = [r for r in created if r.endswith("review.md")]
+    rest = [r for r in created if r not in imgs and r not in revs]
+    verb = "将补" if dry else "＋"
+    if imgs:
+        print(f"  {verb} images/ 占位 {len(imgs)} 处"
+              + (f"：{imgs[0].rsplit('/', 1)[0]} 等" if imgs else ""))
+    for rel in revs:
+        print(f"  {verb} Materials/{rel}")
+    for rel in rest:
+        print(f"  {verb} Materials/{rel}")
+    print(f"  已有 {len(skipped)} 项跳过")
+    for m in manual:
+        print(f"  ! {m}")
+    ok, msg = run_catalog(p, abbr, dry)
+    print(f"  {'✓' if ok else '⚠'} {msg}")
+    return 0
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1507,11 +1680,18 @@ def main():
             print(f"  ! 选项 {name} 缺少参数值，按默认处理")
         return default
 
+    if "--self-test" in argv:
+        return mt.self_test()
+
     template = opt("--template")
     template = Path(template) if template else WORKSPACE / "Template" / "Math-Note"
     outline_file = opt("--outline")
     levels_spec = opt("--levels")
     abbreviation = opt("--abbreviation")
+
+    if "--materials" in argv:
+        return fill_materials(opt("--materials"), abbreviation, dry,
+                              drafts="--drafts" in argv)
 
     # 无参数 → 交互式引导
     if not argv:
@@ -1568,10 +1748,8 @@ def main():
         print("✗ 未找到笔记根目录")
         return 1
 
-    outline_text = Path(outline_file).read_text(encoding="utf-8") if outline_file else None
     return run(name, template, root / name, do_push, tree, levels, dry,
                abbreviation=abbreviation or meta.get("abbreviation"),
-               outline_text=outline_text,
                with_intro=with_intro, with_summary=with_summary)
 
 
