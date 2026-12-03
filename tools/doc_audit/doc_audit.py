@@ -166,6 +166,7 @@ def check_catalog(root: Path, rep: Report) -> None:
             n_fields = len(re.findall(r"TeX `", text)) or len(texs)
             bad = [t for t in texs if not (b / t).is_file()]
             led = list((b / "Materials").glob("C*/[SA]*/N*/record.md")) + \
+                  list((b / "Materials").glob("C*/N*/record.md")) + \
                   list((b / "Materials").glob("C*/[SA]*/record.md")) + \
                   list((b / "Materials").glob("A*/record.md"))
             leaves = [p.relative_to(b).as_posix() for p in (b / "Content").rglob("*.tex")

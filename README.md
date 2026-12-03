@@ -27,6 +27,9 @@
 | `spec_sync/spec_sync.py` | 项目规范副本一致性：比对原件与副本，不一致时可用原件覆盖（**工作区专用，不随仓库分发**） | `spec_sync.md` |
 | `pdf_upright/pdf_upright.py` | PDF 转正：把「横躺」的课件 PDF 就地转正为 16:9，不重编码 | `pdf_upright.md` |
 | `watch_notes/watch_notes.py` | 笔记目录监测：定时提交推送 + 滚动删除最早一条 git 记录，状态可恢复 | `watch_notes.md` |
+| `doc_audit/doc_audit.py` | 文档体检：规范副本、字符上限、`structure.sty` 分组、文档覆盖、台账、悬空引用、日志滞后 | `doc_audit.md` |
+| `sensitive_scan/scan.py` | 敏感词扫描：提示词守卫与全库体检，输出打码 | `sensitive_scan/README.md` |
+| `doc_hygiene/doc_hygiene.py` | 文档卫生：符号与失效引用可就地修，风格问题只报不改，可常驻监测 | `doc_hygiene.md` |
 | `show_memory/show_memory.py` | 查看工作记录（已从面板移除，需要时单独运行） | `show_memory.md` |
 | `tex2docx/preprocess.py` | LaTeX 转 Word 预处理：把定理环境 / 交叉引用 / 自定义宏改写成 Pandoc 能转换的形式（**非面板项**） | `preprocess.md` |
 
@@ -34,8 +37,8 @@
 
 运行 `python Tools/src/launcher.py` 进入总面板。菜单由 `launcher.py` 里的 `MENU` 表驱动，**一个面板选项对应一个同名目录**，新增工具就是新建目录并在表里加一行。
 
-- 选项分五组：核心工具、创建与维护、信息安全与提交、素材与转写、PDF 处理。
-- 除「提交前本机信息扫描」「配置路径检查」两项是带参数直接跑完再回面板，其余各项都是**进入自己的交互面板**，在里面完成操作，不必再敲命令行参数。
+- 选项分六组：核心工具、创建与维护、信息安全与提交、素材与转写、PDF 处理、运行监测。
+- 带参数直接跑完再回面板的有四项：提交前本机信息扫描、配置路径检查、文档体检、敏感词扫描；文档卫生带 `--menu` 进入自己的交互菜单，其余各项进入各自的面板。
 - 带 `*` 的是提交本工具集到 GitHub（提交项编号 12）。
 - 子进程以参数列表启动，不经过 shell；「后台」模式用于服务类工具，启动后立即返回面板。
 
@@ -57,7 +60,7 @@ python Tools/src/panel_qt.py              # 直接开窗口
 
 界面按 Fluent / WinUI 风格做：左侧竖向导航把工具分成六组，右侧是当前组的卡片流，顶部一条工具栏放标题、搜索与上下文帮助。深浅主题跟随系统（读 `AppsUseLightTheme`），在设置页切换。
 
-做的是**启动器**，不是把 16 个工具各重写一遍。清单来自 `launcher.MENU`（经 `panel_core` 转成界面用的结构），命令行面板、Qt 面板、网页备用版共用同一份，不会漂移。
+做的是**启动器**，不是把每个工具各重写一遍。清单来自 `launcher.MENU`（经 `panel_core` 转成界面用的结构），命令行面板、Qt 面板、网页备用版共用同一份，不会漂移。
 
 **面板是纯 GUI，没有任何命令行入口** —— 卡片上只有一个「打开」按钮，点进去就是表单页：选操作、填参数、点「执行」，结果以界面元素呈现在下方（表格 / 摘要 / 文本），不弹控制台，也没有内嵌终端。
 
@@ -101,11 +104,11 @@ python Tools/src/panel_qt.py              # 直接开窗口
 - **换屏重算**：窗口拖到另一块 DPI 不同的显示器时，`screenChanged` 触发重算自动档并重新定窗口大小。固定档位不动，尊重用户的选择。
 - **窗口初始尺寸**按可用屏幕的 82% × 86% 取，再夹在设计范围内。写死 1200×780 在 150% 缩放的 1366×768 屏上（逻辑只有 911×512）会直接超屏，标题栏跑到屏幕外就拖不动了。
 
-**帮助页**内置完整用法说明与 16 个工具的用途清单。
+**帮助页**内置各工具的用法说明与用途清单，文档体检、敏感词扫描、文档卫生三项的条目尚未补。
 
 **快捷键**：`/` 搜索、`Esc` 清空或返回、`Ctrl+1`~`Ctrl+6` 跳组、`Ctrl+,` 打开设置。
 
-结果区是一张「结果卡片」：标题、一句摘要（如「13 个仓库，1 个有未提交改动」）、复制按钮，主体是表格或整理过的文本。**14 个工具的结果是表格**，两个是文本（输出本就是文字或服务日志）：
+结果区是一张「结果卡片」：标题、一句摘要（如「13 个仓库，1 个有未提交改动」）、复制按钮，主体是表格或整理过的文本。**多数工具的结果是表格**，少数是文本（输出本就是文字或服务日志）：
 
 | 工具 | 表格 |
 |---|---|
@@ -681,6 +684,46 @@ python show_memory/show_memory.py 2026-09-24 # 看某一天
 python show_memory/show_memory.py MEMORY     # 看长期记忆
 ```
 
+## doc_audit.py — 文档体检
+
+面板选项 17，只读，不改任何文件。查规范副本是否与原件一致、`MEMORY.md` 与 `AGENTS.md`
+的字符上限、`structure.sty` 的副本分组、README 与 CHANGELOG 的覆盖数、台账里的 TeX 路径与
+条目、活文档里的反引号引用是否解析得到、CHANGELOG 落后最后一次提交多少天。
+
+```bash
+python -X utf8 Tools/tools/doc_audit/doc_audit.py
+python -X utf8 Tools/tools/doc_audit/doc_audit.py --self-test
+```
+
+无 `FAIL` 时退出码为 0，`WARN` 不影响退出码。逐项判据见 `doc_audit.md`。
+
+## sensitive_scan.py — 敏感词扫描
+
+面板选项 18。上游对整段请求做子串匹配，命中即 500，不重试也不指位置，这个工具把命中挡在
+发送之前，也能对现有文件做一次体检。词表不在仓库里，默认 `~/.workbuddy/sensitive/`，可用
+`--table-dir` 或 `SENSITIVE_TABLE_DIR` 指到别处。
+
+```bash
+python scan.py --tables                     # 词表位置与 A/B/C 计数
+python scan.py --audit <目录>                # 全库体检
+python scan.py --sanitize f1 f2 --write     # 规则替换加硬断开，先备份原件
+```
+
+分级口径与词表格式见 `sensitive_scan/README.md`。
+
+## doc_hygiene.py — 文档卫生
+
+面板选项 19。清 Emoji 与符号徽记、修失效路径引用，风格问题只报不改；改写前记结构指纹，
+frontmatter、表格、`<!-- AUTO:* -->` 与标题层级任一项变化就整文件回滚。
+
+```bash
+python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py            # 只检查
+python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --fix      # 检查并修复
+python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --watch --fix  # 常驻，改动即处理
+```
+
+常驻模式按 mtime 轮询，只处理变动的几份。细则见 `doc_hygiene.md`。
+
 ## 目录结构
 
 **一个面板选项 = 一个同名目录**（脚本、说明、配置都放在自己目录里，互不混）：
@@ -729,6 +772,9 @@ Tools/                          ← 程序目录（安装形态放在 %LOCALAPPD
 │   ├── spec_sync/        项目规范副本一致性（检查 / 同步）             → 选项 14
 │   ├── pdf_upright/      PDF 转正（横躺课件就地转正 16:9）             → 选项 15
 │   ├── watch_notes/      笔记目录监测（自动提交 / 裁剪历史）           → 选项 16
+│   ├── doc_audit/        文档体检（悬空引用 / 覆盖数 / 目录清单）      → 选项 17
+│   ├── sensitive_scan/   敏感词扫描（提示词守卫 / 全库体检）           → 选项 18
+│   ├── doc_hygiene/      文档卫生（过时引用 / 风格 / 常驻监测）        → 选项 19
 │   ├── show_memory/      （已从面板移除；需要时单独运行）
 │   └── tex2docx/         LaTeX 转 Word 预处理（非面板项，单独运行）
 │       └── preprocess.py / preprocess.md
