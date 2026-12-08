@@ -7,7 +7,7 @@
 
 用法：
     python -X utf8 Tools/tools/doc_audit/model_probe.py --list          # 只查站方 /v1/models
-    python -X utf8 Tools/tools/doc_audit/model_probe.py gemini-3.8-flash # 四项探针
+    python -X utf8 Tools/tools/doc_audit/model_probe.py gpt-6.1-sol # 四项探针
     python -X utf8 Tools/tools/doc_audit/model_probe.py --all            # 全部条目跑探针
 
 判读：HTTP 400「模型已停用」或 id 不在站方清单 = 配置死条目；403 额度/风控 = 暂时不可用。

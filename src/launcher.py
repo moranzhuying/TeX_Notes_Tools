@@ -76,6 +76,8 @@ MENU = [
 
     ("13", "视频转文字（字幕优先 / 本地 whisper 兜底）", "video2text/video2text.py", "面板", "素材与转写"),
 
+    ("20", "素材核对（图数 / TOC 全集 / 页眉页码 / 干跑对盘）", "materials_check/materials_check.py", "参数:", "素材与转写"),
+
     ("14", "项目规范副本一致性（检查 / 同步）", "spec_sync/spec_sync.py", "面板", "信息安全与提交"),
 
     ("15", "PDF 转正（横躺课件就地转正 16:9）", "pdf_upright/pdf_upright.py", "面板", "PDF 处理"),

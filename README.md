@@ -28,6 +28,7 @@
 | `pdf_upright/pdf_upright.py` | PDF 转正：把「横躺」的课件 PDF 就地转正为 16:9，不重编码 | `pdf_upright.md` |
 | `watch_notes/watch_notes.py` | 笔记目录监测：定时提交推送 + 滚动删除最早一条 git 记录，状态可恢复 | `watch_notes.md` |
 | `doc_audit/doc_audit.py` | 文档体检：规范副本、字符上限、`structure.sty` 分组、文档覆盖、台账、悬空引用、日志滞后 | `doc_audit.md` |
+| `materials_check/materials_check.py` | 素材核对：图数与 `segs`、TOC 目集合、页眉页码偏移、干跑对盘、判词新鲜度 | `materials_check.md` |
 | `sensitive_scan/scan.py` | 敏感词扫描：提示词守卫与全库体检，输出打码 | `sensitive_scan/README.md` |
 | `doc_hygiene/doc_hygiene.py` | 文档卫生：符号与失效引用可就地修，风格问题只报不改，可常驻监测 | `doc_hygiene.md` |
 | `show_memory/show_memory.py` | 查看工作记录（已从面板移除，需要时单独运行） | `show_memory.md` |
