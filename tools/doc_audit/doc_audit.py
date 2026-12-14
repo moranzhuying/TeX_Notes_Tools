@@ -14,7 +14,7 @@
 7. `lag`         `CHANGELOG.md` 落后最后一次提交的天数（> 30 天报警）。
 
 口径（来自本仓库三次修检查器的教训）：
-  · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`、`tools/inputs/`；
+  · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`；
   · `checkpoint-*.md` 在 `.workbuddy/` 顶层，`REF-*.md` 在 `.workbuddy/refs/` 与 `~/.workbuddy/refs/`；
   · 仓库内 `README.md` / `CHANGELOG.md` / `Source.md` / `GLOSSARY.md` 一并纳入；
   · 计数按唯一的（来源文件，目标名）对，不按行；每日日志 `.workbuddy/memory/*.md` 不扫，
@@ -37,7 +37,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SKIP = ("backup", "_archive", "testbed", "cache", "tmp", "tools/inputs")
+SKIP = ("backup", "_archive", "testbed", "cache", "tmp")
 LIMITS = {"MEMORY.md": 4000, "AGENTS.md": 8000}
 LAG_WARN = 30
 EXEMPT_WORDS = ("替代", "并入", "合并", "已删", "旧名", "改名", "归档",

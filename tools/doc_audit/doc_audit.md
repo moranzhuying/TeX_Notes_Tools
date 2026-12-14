@@ -22,7 +22,7 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py
 
 ## 口径（都是踩过的坑）
 
-1. 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`、`tools/inputs/`。
+1. 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`。
 2. `checkpoint-*.md` 在 `.workbuddy/` 顶层，`REF-*.md` 在 `.workbuddy/refs/` 与 `~/.workbuddy/refs/`，分路径解析。
 3. 仓库内 `README.md` / `CHANGELOG.md` / `Source.md` / `GLOSSARY.md` 一并扫描，不能只看 `.workbuddy/`。
 4. 引用按唯一的（来源文件，目标名）对计数，不按行。
