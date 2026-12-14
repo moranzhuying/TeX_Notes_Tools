@@ -53,10 +53,11 @@ ITEMS = [
     ("2", "术语 × 目映射（全量跑才更新总表）", "terms/map_units.py", [], "book"),
     ("3", "表格体检（九项判据）", "terms/lint.py", [], "book"),
     ("4", "候选回流（模型输出 → 待终审，预演）", "terms/absorb_candidates.py", [], "file"),
+    ("5", "全量体检（结构 + 注入 + 视图新鲜度）", "terms/health.py", [], "none"),
 ]
 
 #: `terms.py <键名>` 的键名 → 项。键名取工具本名，方便记。
-ALIASES = {"check": "1", "map": "2", "lint": "3", "absorb": "4"}
+ALIASES = {"check": "1", "map": "2", "lint": "3", "absorb": "4", "health": "5"}
 
 
 def python_exe() -> str:
@@ -167,7 +168,7 @@ def panel() -> int:
         print()
         extra: list[str] = []
         if what in ("book", "file"):
-            book = ask_book(required=False)
+            book = ask_book(required=(what == "file"))
             if book:
                 extra += ["--book", book]
             elif book == "":

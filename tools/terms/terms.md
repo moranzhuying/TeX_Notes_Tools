@@ -1,33 +1,35 @@
 # 术语（terms）
 
-术语层的面板入口。四件工具都在 `.workbuddy/tools/terms/`（注入那件在
-`.workbuddy/tools/glossary_inject.py`），本目录只放**入口**，判定逻辑一行都不复制：
-改判据只改 `.workbuddy` 那份，这里跟着用。
+术语层的面板入口。解析与判据在 `.workbuddy/tools/terms/`（`terms_core.py` 为唯一解析器，
+`health.py` 为统一体检）；本目录只放入口，判定逻辑不复制。
 
 ```
 python -X utf8 Tools/tools/terms/terms.py          # 交互面板
-python -X utf8 Tools/tools/terms/terms.py list     # 只列四项
+python -X utf8 Tools/tools/terms/terms.py list     # 列五项
 ```
 
-## 四项
+## 五项
 
 | 项 | 实际命令 | 产出 / 判据 |
 |---|---|---|
-| 注入体检 | `glossary_inject.py --book <书> --check` | 注入块条数与字符数（GT 现测 151 条 / 12052 字符） |
-| 术语 × 目映射 | `map_units.py [--book <书>]` | `outputs/terms/<书>.md`、`<书>.json`；`summary.md` 十本总表**只在不带 `--book` 全量跑时**更新，`--book` 不动它 |
-| 表格体检 | `lint.py [--book <书>]` | 九项判据，只查表本身；现测十本 0 处 |
-| 候选回流 | `absorb_candidates.py --book <书> --file <md>` | 「## 术语候选」→ 表内「二、待终审」，状态 `待终审`，不进注入 |
+| 注入体检 | `glossary_inject.py --book <书> --check` | 已定条数、未定条数、块字符与预览；同键异译/重复键/表错误拒绝生成 |
+| 术语 × 目映射 | `map_units.py [--book <书>]` | `outputs/terms/<书>.md`、`<书>.json`、`summary.md`、`manifest.json`；`--check` 校验输入摘要与新鲜度 |
+| 表格体检 | `lint.py [--book <书>]` | 结构错误 + 语义错误 + 告警；输出「已检查 k 行 / 总 m 行」 |
+| 候选回流 | `absorb_candidates.py --book <书> --file <md>` | 「## 术语候选」→ 表内「二、待终审」，`--write` 原子写入且幂等 |
+| 全量体检 | `health.py` | 结构体检 + 注入生成 + 视图新鲜度，任一失败退出 1 |
 
-命令行参数**原样转发**，写什么以 `.workbuddy` 那份脚本为准（含 `--write`）：
+命令行参数**原样转发**，写什么以 `.workbuddy/tools/terms/` 那份脚本为准（含 `--write`）：
 
 ```
 python -X utf8 Tools/tools/terms/terms.py check  --book General_Topology
 python -X utf8 Tools/tools/terms/terms.py map
 python -X utf8 Tools/tools/terms/terms.py lint
 python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md
+python -X utf8 Tools/tools/terms/terms.py health
 ```
 
 子进程的工作目录固定为工作区根，所以 `--file` 按工作区相对路径写（`tmp/out.md`）。
+判据、表结构、状态模型与已知限制见 `.workbuddy/tools/terms/README.md`。
 
 ## 面板里的位置
 
@@ -45,8 +47,7 @@ python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file 
 
 ## 注意
 
-1. 不加 `--write` 只预演：先看「识别 N 条 / 新增 M / 跳过 K」对不对，再写。
-2. `lint.py` 有 `--file <表>` 自测口，改判据先在伪造表上验一遍。
-3. 注入块只取「已定」行；候选回流进的是「待终审」，人工核过才改状态。
-4. 这四项都是纯标准库脚本，面板里用哪个解释器都跑得起来；打包成 exe 后
-   `terms.py` 会自动转发到 venv 的 python（脚本本身用不到第三方包）。
+1. 不加 `--write` 只预演：先看「识别 N 条 / 新增 M / 跳过 K / 拒绝 J」对不对，再写。
+2. 改判据先在临时目录伪造表上跑 `python -X utf8 .workbuddy/tools/tests/test_terms.py` 与 `lint.py --file`。
+3. 注入只取「一、已定」且状态 `已定` 的行；候选回流进「二、待终审」（状态 `待终审`），人工核过再升 `已定`。
+4. 这些脚本都是纯标准库；打包成 exe 后 `terms.py` 自动转发到 venv 的 python。
