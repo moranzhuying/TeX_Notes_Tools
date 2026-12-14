@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""terms.py — 术语层入口（注入块 / 节映射 / 表格体检 / 候选回流）
+
+四件命令行工具都在工作区的 `.workbuddy/tools/` 下（注入那件在顶层，其余在 `terms/`），
+本脚本**只负责调用**并把输出原样透传，判定逻辑一行都不复制：改判据只改 `.workbuddy` 那份。
+
+| 项 | 脚本 | 干什么 |
+|---|---|---|
+| 注入体检 | `.workbuddy/tools/glossary_inject.py --book <书> --check` | 注入块条数与字符数 |
+| 节映射   | `.workbuddy/tools/terms/map_units.py [--book <书>]` | 重建术语—节映射，写 `outputs/terms/<书>.md` 与 `.json`；不带 `--book` 全量跑才更新 `summary.md` |
+| 表格体检 | `.workbuddy/tools/terms/lint.py [--book <书>]` | 九项表格式判据 |
+| 候选回流 | `.workbuddy/tools/terms/absorb_candidates.py --book <书> --file <md>` | 模型输出的「术语候选」→ 表内「待终审」，不加 `--write` 只预演 |
+
+**不带参数运行就是交互面板**（从总面板进来就是这条路）：先选一项，再按提示填
+书名（回车 = 全部书）或候选文件，跑完停在结果上，回车回菜单。
+
+    python -X utf8 Tools/tools/terms/terms.py                    # 交互面板
+    python -X utf8 Tools/tools/terms/terms.py list               # 只列四项，不执行
+    python -X utf8 Tools/tools/terms/terms.py check  --book General_Topology
+    python -X utf8 Tools/tools/terms/terms.py map
+    python -X utf8 Tools/tools/terms/terms.py lint   --book General_Topology
+    python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md
+
+`check / map / lint / absorb` 之后的参数**原样转发**给对应脚本，写什么由那份脚本
+自己定义（含 `--write`）。批量快捷方式（与上面的写法等价）：
+
+    python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md --write
+
+工作目录固定为工作区根：`--file` 的写法按工作区相对路径算（与
+`.workbuddy` 的用法示例 `--file tmp/out.md` 一致）。
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
+
+WORKSPACE = _workspace()
+
+#: `.workbuddy/tools/` —— 四件工具都在它下面（注入那件在顶层，其余在 `terms/`）
+TOOLS_DIR = WORKSPACE / ".workbuddy" / "tools"
+TERMS_DIR = TOOLS_DIR / "terms"
+
+#: (键, 菜单标题, 相对 `.workbuddy/tools/` 的脚本, 固定前缀参数, 该问什么)
+#:   "book" = 问书名（回车表示全部书，对 map / lint 有意义）
+#:   "file" = 先问书名再问候选文件
+ITEMS = [
+    ("1", "注入体检（注入块条数 / 字符数）", "glossary_inject.py", ["--check"], "book"),
+    ("2", "术语 × 目映射（全量跑才更新总表）", "terms/map_units.py", [], "book"),
+    ("3", "表格体检（九项判据）", "terms/lint.py", [], "book"),
+    ("4", "候选回流（模型输出 → 待终审，预演）", "terms/absorb_candidates.py", [], "file"),
+]
+
+#: `terms.py <键名>` 的键名 → 项。键名取工具本名，方便记。
+ALIASES = {"check": "1", "map": "2", "lint": "3", "absorb": "4"}
+
+
+def python_exe() -> str:
+    """跑工具的解释器。
+
+    打包成 exe 后 `sys.executable` 是 exe 本身，拿它跑 .py 等于让它去解析参数；
+    改用手上装依赖的那个 venv（与 `panel_core.tool_python()` 同一处）。
+    """
+    if not getattr(sys, "frozen", False):
+        return sys.executable
+    base = Path.home() / ".workbuddy" / "binaries" / "python" / "envs" / "default"
+    for rel in (("Scripts", "python.exe"), ("bin", "python")):
+        cand = base.joinpath(*rel)
+        if cand.is_file():
+            return str(cand)
+    return sys.executable
+
+
+def books() -> list[str]:
+    """工作区里带 `GLOSSARY.md` 的书。"""
+    notes = WORKSPACE / "LaTeX_Notes"
+    if not notes.is_dir():
+        return []
+    return sorted(p.name for p in notes.iterdir() if (p / "GLOSSARY.md").is_file())
+
+
+def run_item(key: str, extra: list[str]) -> int:
+    """执行一项，输出原样透传。返回子进程退出码。"""
+    item = next((m for m in ITEMS if m[0] == key), None)
+    if item is None:
+        print(f"  未知项：{key}")
+        return 2
+    _no, title, name, prefix, _ask = item
+    script = TOOLS_DIR / name
+    if not script.is_file():
+        print(f"  ✗ 未找到 {script}")
+        print("    （术语层脚本在 .workbuddy/tools/ 下，工作区是不是换了位置？）")
+        return 2
+
+    cmd = [python_exe(), "-X", "utf8", str(script)] + prefix + extra
+    # flush：子进程直接写同一个 fd，本进程的 stdout 还是行缓冲时会插到它后面
+    print(f"  ▸ {title}", flush=True)
+    print("    " + " ".join(cmd), flush=True)
+    print(flush=True)
+    try:
+        return subprocess.run(cmd, cwd=str(WORKSPACE)).returncode
+    except OSError as exc:
+        print(f"  启动失败：{exc}")
+        return 2
+
+
+def ask(prompt: str) -> str:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+
+
+def ask_book(required: bool) -> str | None:
+    """问书名；返回 None 表示「全部书」（不带 --book）。"""
+    names = books()
+    if not names:
+        print("  工作区里没找到带 GLOSSARY.md 的书。")
+        return None if not required else ""
+    print("  可用书：" + "、".join(names))
+    hint = "回车 = 全部书" if not required else "必填"
+    name = ask(f"  书名（{hint}，q 取消）: ")
+    if name.lower() == "q":
+        return None if not required else ""
+    if not name:
+        return None
+    if name not in names:
+        low = {n.lower(): n for n in names}
+        if name.lower() in low:
+            return low[name.lower()]
+        print(f"  ✗ 没有这本书：{name}")
+        return None if not required else ""
+    return name
+
+
+def show_menu() -> None:
+    print("=" * 64)
+    print("  术语（注入块 / 节映射 / 表格体检 / 候选回流）")
+    print("=" * 64)
+    print(f"  工作区：{WORKSPACE}")
+    print(f"  脚本根：{TOOLS_DIR}")
+    print("-" * 64)
+    for no, title, _name, _prefix, _ask in ITEMS:
+        print(f" {no:>2}. {title}")
+    print("   0. 返回")
+    print("-" * 64)
+
+
+def panel() -> int:
+    if not TERMS_DIR.is_dir():
+        print(f"  ✗ 术语层目录不存在：{TERMS_DIR}")
+        return 2
+    while True:
+        print()
+        show_menu()
+        choice = ask("\n  选择（回车退出）: ")
+        if not choice or choice == "0" or choice.lower() == "q":
+            return 0
+        item = next((m for m in ITEMS if m[0] == choice), None)
+        if item is None:
+            continue
+        _no, _title, _name, _prefix, what = item
+        print()
+        extra: list[str] = []
+        if what in ("book", "file"):
+            book = ask_book(required=False)
+            if book:
+                extra += ["--book", book]
+            elif book == "":
+                continue                      # 输入了不存在的书名，回菜单
+        if what == "file":
+            path = ask("  候选文件（工作区相对路径，如 tmp/out.md）: ")
+            if not path:
+                print("  没有给文件，回菜单。")
+                continue
+            extra += ["--file", path]
+        code = run_item(choice, extra)
+        if code:
+            print(f"\n  退出码 {code}")
+        ask("\n  回车回菜单…")                 # 停在结果上，回车再回菜单
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+    args = sys.argv[1:]
+    if not args:
+        return panel()
+    head = args[0].lower()
+    if head in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if head == "list":
+        for no, title, name, _prefix, _ask in ITEMS:
+            print(f"{no}. {title}  →  {name}")
+        return 0
+    key = ALIASES.get(head, head if head in {m[0] for m in ITEMS} else None)
+    if key is None:
+        print(f"未知子命令：{args[0]}")
+        print("可用：list / check / map / lint / absorb / （不带参数进交互面板）")
+        return 2
+    return run_item(key, args[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

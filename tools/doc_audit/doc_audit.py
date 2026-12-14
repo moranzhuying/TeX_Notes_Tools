@@ -7,8 +7,8 @@
 1. `spec_copy`   `项目规范.md` 与 `.workbuddy/refs/REF-spec.md` 是否同一份（sha256）。
 2. `limits`      `MEMORY.md` ≤ 4000 字符、项目 `AGENTS.md` ≤ 8000 字符（注入上限）。
 3. `sty`         `structure.sty` 副本总数与同源组大小（11 同源 + 2 分叉）。
-4. `coverage`    README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` 的实测覆盖数，
-                 与 `项目规范.md` §2.1 表里写的数字对比。
+4. `coverage`    README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` 是否每本齐全。
+                 规范只写「必备」，不写计数，所以这里不比数字，只报缺哪本。
 5. `catalog`     每份 `*_Content.md` 里的 TeX 路径是否存在，条目数是否对得上 Materials 台账。
 6. `dangling`    活文档里被反引号引用的 `checkpoint-*.md` / `REF-*.md` / 相对路径文件是否存在。
 7. `lag`         `CHANGELOG.md` 落后最后一次提交的天数（> 30 天报警）。
@@ -38,14 +38,10 @@ import tempfile
 from pathlib import Path
 
 SKIP = ("backup", "_archive", "testbed", "cache", "tmp", "tools/inputs")
-STY_TOTAL, STY_MAJOR = 13, 11
 LIMITS = {"MEMORY.md": 4000, "AGENTS.md": 8000}
 LAG_WARN = 30
 EXEMPT_WORDS = ("替代", "并入", "合并", "已删", "旧名", "改名", "归档",
                 "不是", "旧版", "不存在")
-SPEC_ROWS = {"README.md": "README.md", "CHANGELOG.md": "CHANGELOG.md",
-             "Source.md": "Source.md", "GLOSSARY.md": "GLOSSARY.md",
-             "_Content": "<缩写>_Content.md"}
 
 
 class Report:
@@ -69,9 +65,24 @@ def sha(p: Path) -> str:
 
 
 def books(root: Path) -> list[Path]:
+    """`LaTeX_Notes/` 下的笔记仓库。
+
+    判据是「有 Materials 或 Content」**且**「在自己仓库根上是 git 仓库」：
+    `LaTeX_Notes/` 下除十本笔记外还放着模板的可运行副本（`Daily_Memo` 是
+    Math-Article-Writing-Template 的副本，有 Content 但无 Materials、无 `.git`），
+    它不是笔记，算进分母会让规范 §2.1 的 10/10 永远对不上。
+    """
     notes = root / "LaTeX_Notes"
-    return sorted(d for d in notes.iterdir()
-                  if d.is_dir() and ((d / "Content").is_dir() or (d / "Materials").is_dir()))
+    out = []
+    for d in sorted(notes.iterdir()):
+        if not d.is_dir():
+            continue
+        if not ((d / "Content").is_dir() or (d / "Materials").is_dir()):
+            continue
+        if not (d / ".git").exists():
+            continue
+        out.append(d)
+    return out
 
 
 # ---------- 1 规范副本 ----------
@@ -98,6 +109,12 @@ def check_limits(root: Path, rep: Report) -> None:
 
 
 # ---------- 3 structure.sty 分组 ----------
+#: `structure.sty` 全量同步只适用于「十本数学笔记 + Template/Math-Note」共 11 份。
+#: Beamer、Math-Article-Writing 及其副本 `Daily_Memo` 是分叉版本，不参与同步，
+#: 所以这里按「同源主组是否恰好覆盖笔记集 + Math-Note」判，不写死总份数——
+#: 新增模板副本不该让检查失败。
+
+
 def check_sty(root: Path, rep: Report) -> None:
     """只比笔记仓库与 Template 下的家族样式；outputs 里的历史副本不算。"""
     groups: dict[str, list[str]] = {}
@@ -109,48 +126,49 @@ def check_sty(root: Path, rep: Report) -> None:
             continue
         groups.setdefault(sha(p)[:12], []).append(rel)
     total = sum(len(v) for v in groups.values())
-    major = max((len(v) for v in groups.values()), default=0)
-    ok = total == STY_TOTAL and major == STY_MAJOR
-    detail = "；".join(f"{h}({len(v)})" for h, v in sorted(groups.items(), key=lambda kv: -len(kv[1])))
-    rep.add("PASS" if ok else "FAIL", "sty",
-            f"共 {total} 份，最大同源组 {major} 份（期望 {STY_TOTAL} / {STY_MAJOR}）：{detail}")
+    major_h, major_v = max(groups.items(), key=lambda kv: len(kv[1]), default=("", []))
+    major = len(major_v)
+
+    # 主组应当恰是：笔记集（有 Materials 的笔记）+ Template/Math-Note
+    want = {f"LaTeX_Notes/{b.name}/structure.sty" for b in books(root) if (b / "structure.sty").is_file()}
+    want.add("Template/Math-Note/structure.sty")
+    got = set(major_v)
+    extra, missing = sorted(got - want), sorted(want - got)
+    ok = (extra == [] and missing == [])
+    detail = "；".join(f"{h}({len(v)})" for h, v in
+                       sorted(groups.items(), key=lambda kv: -len(kv[1])))
+    msg = f"共 {total} 份，最大同源组 {major} 份（{major_h[:8]}）"
+    if ok:
+        msg += f"；主组与「笔记 {len(want) - 1} 本 + Math-Note」完全一致"
+    else:
+        if extra:
+            msg += f"；主组多出 {extra}"
+        if missing:
+            msg += f"；主组缺少 {missing}"
+    rep.add("PASS" if ok else "FAIL", "sty", f"{msg}：{detail}")
 
 
 # ---------- 4 覆盖数 ----------
-def claimed(spec: str, key: str) -> tuple[int, int] | None:
-    label = SPEC_ROWS[key]
-    for line in spec.splitlines():
-        if line.startswith(f"| `{label}`"):
-            m = re.search(r"(\d+)/(\d+)", line)
-            if m:
-                return int(m.group(1)), int(m.group(2))
-    return None
-
-
 def check_coverage(root: Path, rep: Report) -> None:
-    spec_p = root / "项目规范.md"
-    spec = spec_p.read_text(encoding="utf-8") if spec_p.is_file() else ""
+    """五项必备文件在每本笔记都要有。
+
+    不比对数字：规范只写「必备」，计数会变，写进规范必然漂移。
+    """
     bs = books(root)
-    have = {k: 0 for k in SPEC_ROWS}
-    for b in bs:
-        if (b / "README.md").is_file():
-            have["README.md"] += 1
-        if (b / "CHANGELOG.md").is_file():
-            have["CHANGELOG.md"] += 1
-        if (b / "Source.md").is_file():
-            have["Source.md"] += 1
-        if (b / "GLOSSARY.md").is_file():
-            have["GLOSSARY.md"] += 1
-        if list(b.glob("*_Content.md")):
-            have["_Content"] += 1
-    for key, got in have.items():
-        claim = claimed(spec, key)
-        if claim is None:
-            rep.add("FAIL", "coverage", f"规范 §2.1 找不到 `{SPEC_ROWS[key]}` 那一行，无法比对")
-            continue
-        ok = (got, len(bs)) == claim
-        rep.add("PASS" if ok else "FAIL", "coverage",
-                f"{SPEC_ROWS[key]} 实测 {got}/{len(bs)}，规范写 {claim[0]}/{claim[1]}")
+    checks = [
+        ("README.md", lambda b: (b / "README.md").is_file()),
+        ("CHANGELOG.md", lambda b: (b / "CHANGELOG.md").is_file()),
+        ("Source.md", lambda b: (b / "Source.md").is_file()),
+        ("GLOSSARY.md", lambda b: (b / "GLOSSARY.md").is_file()),
+        ("<缩写>_Content.md", lambda b: bool(list(b.glob("*_Content.md")))),
+    ]
+    bad = []
+    for label, ok in checks:
+        lack = [b.name for b in bs if not ok(b)]
+        if lack:
+            bad.append(f"{label} 缺 {len(lack)} 本（{'、'.join(lack[:3])}）")
+    rep.add("PASS" if not bad else "FAIL", "coverage",
+            f"{len(bs)} 本笔记，五项必备" + ("齐全" if not bad else "：" + "；".join(bad)))
 
 
 # ---------- 5 目录清单 ----------
@@ -233,7 +251,12 @@ def resolve(root: Path, name: str, renames: dict[str, str] | None = None) -> boo
 
 
 def is_placeholder(name: str) -> bool:
-    """`LaTeX_Notes/<Book>/GLOSSARY.md`、`{a,b}.py`、`YYYY-MM-DD.md` 这类是写法示例。"""
+    """`LaTeX_Notes/<Book>/GLOSSARY.md`、`{a,b}.py`、`YYYY-MM-DD.md` 这类是写法示例。
+
+    只按**路径本身**判，不看整行：一行里同时出现 `<Book>` 占位符和一个真实脚本路径时，
+    脚本路径仍要检查——否则 `cmd --book <Book> ... .workbuddy/tools/已删脚本.py`
+    会被整行豁免，过时命令就这么藏过去。
+    """
     return any(ch in name for ch in "<>{}*") or "YYYY" in name
 
 
@@ -296,41 +319,50 @@ def build_fixture(root: Path) -> None:
     (root / ".workbuddy/refs").mkdir(parents=True)
     (root / ".workbuddy/memory").mkdir(parents=True)
     spec = "\n".join([
-        "| `README.md` | **静态** | 说明 | 1/1 |",
-        "| `CHANGELOG.md` | **动态** | 见 §3.1 | 1/1 |",
-        "| `Source.md` | **静态** | 来源 | 1/1 |",
-        "| `GLOSSARY.md` | 动态 | 术语 | 1/1 |",
-        "| `<缩写>_Content.md` | 静态 | 目录清单 | 1/1 |",
+        "| `README.md` | **静态** | 说明 | 10/10 |",
+        "| `CHANGELOG.md` | **动态** | 见 §3.1 | 10/10 |",
+        "| `Source.md` | **静态** | 来源 | 10/10 |",
+        "| `GLOSSARY.md` | 动态 | 术语 | 10/10 |",
+        "| `<缩写>_Content.md` | 静态 | 目录清单 | 10/10 |",
     ])
     (root / "项目规范.md").write_text(spec, encoding="utf-8")
     (root / ".workbuddy/refs/REF-spec.md").write_text(spec, encoding="utf-8")
     (root / ".workbuddy/memory/MEMORY.md").write_text("短记忆", encoding="utf-8")
     (root / "AGENTS.md").write_text("规则", encoding="utf-8")
 
-    b = root / "LaTeX_Notes/BookA"
-    (b / "Materials/C01/S01/N01").mkdir(parents=True)
-    (b / "Content/C01/S01").mkdir(parents=True)
-    (b / "Content/C01/S01/one.tex").write_text("x", encoding="utf-8")
-    (b / "Materials/C01/S01/N01/record.md").write_text("- TeX：Content/C01/S01/one.tex\n",
-                                                       encoding="utf-8")
-    for name in ("README.md", "CHANGELOG.md", "Source.md", "GLOSSARY.md"):
-        (b / name).write_text(f"# {name}\n", encoding="utf-8")
-    (b / "A_Content.md").write_text(
-        "# 台账\n\n- C01/S01/N01：one；TeX `Content/C01/S01/one.tex`；Materials/C01/S01/N01\n",
-        encoding="utf-8")
-    subprocess.run(["git", "-C", str(b), "init", "-q"], check=True)
-    subprocess.run(["git", "-C", str(b), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(b), "-c", "user.email=t@example.com",
-                    "-c", "user.name=fixture", "commit", "-qm", "init"], check=True)
-
-    for i in range(STY_MAJOR):
-        d = root / f"LaTeX_Notes/B{i:02d}"
-        d.mkdir(parents=True)
-        (d / "structure.sty").write_text("same", encoding="utf-8")
+    # 十本笔记（有 Materials、有 .git），各一份同源 structure.sty
+    notes = []
+    for i in range(10):
+        b = root / f"LaTeX_Notes/B{i:02d}"
+        (b / "Materials/C01/S01/N01").mkdir(parents=True)
+        (b / "Content/C01/S01").mkdir(parents=True)
+        (b / "Content/C01/S01/one.tex").write_text("x", encoding="utf-8")
+        (b / "Materials/C01/S01/N01/record.md").write_text(
+            "- TeX：Content/C01/S01/one.tex\n", encoding="utf-8")
+        for name in ("README.md", "CHANGELOG.md", "Source.md", "GLOSSARY.md"):
+            (b / name).write_text(f"# {name}\n", encoding="utf-8")
+        (b / "A_Content.md").write_text(
+            "# 台账\n\n- C01/S01/N01：one；TeX `Content/C01/S01/one.tex`；"
+            "Materials/C01/S01/N01\n", encoding="utf-8")
+        (b / "structure.sty").write_text("same", encoding="utf-8")
+        subprocess.run(["git", "-C", str(b), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(b), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(b), "-c", "user.email=t@example.com",
+                        "-c", "user.name=fixture", "commit", "-qm", "init"], check=True)
+        notes.append(b)
+    # 模板：Math-Note 与笔记同源；Beamer / Article 是分叉版
+    (root / "Template/Math-Note").mkdir(parents=True)
+    (root / "Template/Math-Note/structure.sty").write_text("same", encoding="utf-8")
     for name in ("Template/Beamer", "Template/Article"):
         d = root / name
         d.mkdir(parents=True)
         (d / "structure.sty").write_text("fork-" + name, encoding="utf-8")
+    # 非笔记目录：模板副本，有 Content 但没有 Materials、不是 git 仓库
+    copy = root / "LaTeX_Notes/Daily_Memo"
+    copy.mkdir(parents=True)
+    (copy / "Content").mkdir()
+    (copy / "structure.sty").write_text("fork-article", encoding="utf-8")
+    return notes
 
 
 def run_all(root: Path) -> Report:
@@ -377,15 +409,22 @@ def self_test() -> int:
                .write_text("改过", encoding="utf-8"), "spec_copy")
         inject("MEMORY 超限", lambda r: (r / ".workbuddy/memory/MEMORY.md")
                .write_text("长" * 5000, encoding="utf-8"), "limits")
-        inject("多出一份 sty", lambda r: ((r / "LaTeX_Notes/BookA/structure.sty")
-               .write_text("extra", encoding="utf-8")), "sty")
-        inject("README 缺失", lambda r: (r / "LaTeX_Notes/BookA/README.md").unlink(), "coverage")
-        inject("清单路径失效", lambda r: (r / "LaTeX_Notes/BookA/A_Content.md")
+        # 主组里混进分叉版本：把某一本笔记的 style 改成与多数不一致
+        inject("笔记 sty 掉队", lambda r: (r / "LaTeX_Notes/B03/structure.sty")
+               .write_text("drifted", encoding="utf-8"), "sty")
+        # 主组缺一份：Math-Note 被删，主组只剩笔记，不再覆盖 Math-Note
+        inject("Math-Note sty 缺失", lambda r: (r / "Template/Math-Note/structure.sty").unlink(),
+               "sty")
+        inject("README 缺失", lambda r: (r / "LaTeX_Notes/B00/README.md").unlink(), "coverage")
+        # 非笔记目录（Daily_Memo）不该进分母：把它算进去会让 1/1 变 1/2
+        inject("非笔记目录被误算", lambda r: (r / "LaTeX_Notes/Daily_Memo/.git").mkdir(),
+               "coverage")
+        inject("清单路径失效", lambda r: (r / "LaTeX_Notes/B00/A_Content.md")
                .write_text("# 台账\n\n- C01/S01/N01：x；TeX `Content/none.tex`；Materials/C01/S01/N01\n",
                            encoding="utf-8"), "catalog")
-        inject("悬空检查点引用", lambda r: (r / "LaTeX_Notes/BookA/README.md")
+        inject("悬空检查点引用", lambda r: (r / "LaTeX_Notes/B00/README.md")
                .write_text("# README\n\n见 `checkpoint-not-exist.md`。\n", encoding="utf-8"), "dangling")
-        inject("新增未入库的正文", lambda r: (r / "LaTeX_Notes/BookA/Content/C01/S01/two.tex")
+        inject("新增未入库的正文", lambda r: (r / "LaTeX_Notes/B00/Content/C01/S01/two.tex")
                .write_text("y", encoding="utf-8"), "catalog")
 
     print("自检", "通过" if ok else "不通过")
