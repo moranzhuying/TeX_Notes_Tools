@@ -128,7 +128,7 @@ def ask_book(required: bool) -> str | None:
     if name.lower() == "q":
         return None if not required else ""
     if not name:
-        return None
+        return None if not required else ""
     if name not in names:
         low = {n.lower(): n for n in names}
         if name.lower() in low:
