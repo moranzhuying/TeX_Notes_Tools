@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""terms.py — 术语层入口（注入块 / 节映射 / 表格体检 / 候选回流）
+"""terms.py — 术语层入口（全量体检 / 注入块 / 节映射 / 表格体检 / 候选回流）
 
-四件命令行工具都在工作区的 `.workbuddy/tools/` 下（注入那件在顶层，其余在 `terms/`），
+五项命令行入口都在工作区的 `.workbuddy/tools/` 下（注入那件在顶层，其余在 `terms/`），
 本脚本**只负责调用**并把输出原样透传，判定逻辑一行都不复制：改判据只改 `.workbuddy` 那份。
 
 | 项 | 脚本 | 干什么 |
 |---|---|---|
+| 全量体检 | `.workbuddy/tools/terms/health.py` | 结构体检 + 注入生成 + 统计一致 + 视图新鲜度，任一失败退出 1 |
 | 注入体检 | `.workbuddy/tools/glossary_inject.py --book <书> --check` | 注入块条数与字符数 |
 | 节映射   | `.workbuddy/tools/terms/map_units.py [--book <书>]` | 重建术语—节映射，写 `outputs/terms/<书>.md` 与 `.json`；不带 `--book` 全量跑才更新 `summary.md` |
-| 表格体检 | `.workbuddy/tools/terms/lint.py [--book <书>]` | 九项表格式判据 |
-| 候选回流 | `.workbuddy/tools/terms/absorb_candidates.py --book <书> --file <md>` | 模型输出的「术语候选」→ 表内「待终审」，不加 `--write` 只预演 |
+| 表格体检 | `.workbuddy/tools/terms/lint.py [--book <书>]` | 结构错误 + 语义错误 + 告警（判据以 `lint.py` 为准） |
+| 候选回流 | `.workbuddy/tools/terms/absorb_candidates.py --book <书> --file <md>` | 本目 `record.md` 末尾「## 术语候选」→ 表内「待终审」，不加 `--write` 只预演 |
 
-**不带参数运行就是交互面板**（从总面板进来就是这条路）：先选一项，再按提示填
-书名（回车 = 全部书）或候选文件，跑完停在结果上，回车回菜单。
+**不带参数运行就是交互面板**（从总面板进来就是这条路）：回车默认跑全量体检，也可选
+其余项，再按提示填书名（回车 = 全部书）或候选文件，跑完停在结果上，回车回菜单。
 
-    python -X utf8 Tools/tools/terms/terms.py                    # 交互面板
-    python -X utf8 Tools/tools/terms/terms.py list               # 只列四项，不执行
+    python -X utf8 Tools/tools/terms/terms.py                    # 交互面板（回车 = 全量体检）
+    python -X utf8 Tools/tools/terms/terms.py list               # 只列五项，不执行
+    python -X utf8 Tools/tools/terms/terms.py health
     python -X utf8 Tools/tools/terms/terms.py check  --book General_Topology
     python -X utf8 Tools/tools/terms/terms.py map
     python -X utf8 Tools/tools/terms/terms.py lint   --book General_Topology
     python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md
 
-`check / map / lint / absorb` 之后的参数**原样转发**给对应脚本，写什么由那份脚本
+`check / map / lint / absorb / health` 之后的参数**原样转发**给对应脚本（health 无参数），写什么由那份脚本
 自己定义（含 `--write`）。批量快捷方式（与上面的写法等价）：
 
     python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md --write
@@ -41,7 +43,7 @@ from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app
 
 WORKSPACE = _workspace()
 
-#: `.workbuddy/tools/` —— 四件工具都在它下面（注入那件在顶层，其余在 `terms/`）
+#: `.workbuddy/tools/` —— 五项入口都在它下面（注入那件在顶层，其余在 `terms/`）
 TOOLS_DIR = WORKSPACE / ".workbuddy" / "tools"
 TERMS_DIR = TOOLS_DIR / "terms"
 
@@ -51,9 +53,9 @@ TERMS_DIR = TOOLS_DIR / "terms"
 ITEMS = [
     ("1", "注入体检（注入块条数 / 字符数）", "glossary_inject.py", ["--check"], "book"),
     ("2", "术语 × 目映射（全量跑才更新总表）", "terms/map_units.py", [], "book"),
-    ("3", "表格体检（九项判据）", "terms/lint.py", [], "book"),
+    ("3", "表格体检（结构/语义错误与告警）", "terms/lint.py", [], "book"),
     ("4", "候选回流（模型输出 → 待终审，预演）", "terms/absorb_candidates.py", [], "file"),
-    ("5", "全量体检（结构 + 注入 + 视图新鲜度）", "terms/health.py", [], "none"),
+    ("5", "全量体检（结构 + 注入 + 统计 + 视图新鲜度）", "terms/health.py", [], "none"),
 ]
 
 #: `terms.py <键名>` 的键名 → 项。键名取工具本名，方便记。
@@ -140,7 +142,7 @@ def ask_book(required: bool) -> str | None:
 
 def show_menu() -> None:
     print("=" * 64)
-    print("  术语（注入块 / 节映射 / 表格体检 / 候选回流）")
+    print("  术语（全量体检 / 注入块 / 节映射 / 表格体检 / 候选回流）")
     print("=" * 64)
     print(f"  工作区：{WORKSPACE}")
     print(f"  脚本根：{TOOLS_DIR}")
@@ -158,9 +160,11 @@ def panel() -> int:
     while True:
         print()
         show_menu()
-        choice = ask("\n  选择（回车退出）: ")
-        if not choice or choice == "0" or choice.lower() == "q":
+        choice = ask("\n  选择（回车 = 全量体检，0 返回）: ")
+        if choice == "0" or choice.lower() == "q":
             return 0
+        if not choice:
+            choice = "5"
         item = next((m for m in ITEMS if m[0] == choice), None)
         if item is None:
             continue
