@@ -2,6 +2,18 @@
 
 本文件记录对本项目有意义的变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
+## [2026-12-19]
+
+### 变更
+
+- 统一 CHANGELOG 体例并更新提交脚本
+- 重整 README 并同步工作区脚本路径
+
+### 修复
+
+- 允许在历史归档上新建日期小节
+
+
 ## 历史记录
 
 以下为旧体例原文，仅将标题降一级归档，内容未改写。

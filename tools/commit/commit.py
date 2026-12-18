@@ -233,9 +233,6 @@ def update_changelog(path, msg, mode=None):
     with open(path, "r", encoding="utf-8", newline="") as f:
         text = f.read()
 
-    if not re.search(r"^## \[\d{4}-\d{2}-\d{2}\]", text, re.M):
-        return False, "CHANGELOG.md 不是 Keep a Changelog 格式（缺 ## [YYYY-MM-DD] 日期标题）"
-
     desc = parse_message(msg)["desc"] if HEADER_RE.match(msg.splitlines()[0]) else msg
     items = [p.strip() for p in re.split(r"[;；]", desc) if p.strip()]
     if not items:
