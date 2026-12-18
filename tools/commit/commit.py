@@ -431,6 +431,7 @@ def main():
     print(f"\n提交说明：{msg}")
 
     # 2) CHANGELOG 联动
+    log_target = None
     if log_mode:
         mode = classify(msg) if log_mode == "auto" else log_mode
         if mode not in ("config", "content"):
@@ -456,6 +457,8 @@ def main():
             print(("[提示] " if not written else "[OK] ") + info)
             if not written and log_mode != "auto":
                 return 1
+            if written:
+                log_target = target
 
     if dry:
         print("\n[预览] --dry-run：未执行任何 git 操作。")
@@ -474,8 +477,14 @@ def main():
 
     # 4) 暂存
     if only:
-        print(f"\n==> 暂存指定路径（{len(only)} 项）")
-        ok, _, err = git(["add", "--"] + only)
+        # --log 改写了 CHANGELOG；--path 只列部分文件时也要把它一并暂存
+        stage = list(only)
+        if log_target:
+            rel = os.path.relpath(log_target, os.getcwd()).replace(os.sep, "/")
+            if rel not in stage:
+                stage.append(rel)
+        print(f"\n==> 暂存指定路径（{len(stage)} 项）")
+        ok, _, err = git(["add", "--"] + stage)
     else:
         print("\n==> 暂存工作区全部改动")
         ok, _, err = git(["add", "-A"])
