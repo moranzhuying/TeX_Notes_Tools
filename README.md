@@ -22,7 +22,7 @@
 | `repo_check/repo_check.py` | 仓库体检：规范文件 / 误跟踪 / 未提交 | `repo_check.md` |
 | `check_sensitive/check_sensitive.py` | 提交前扫描本机信息（用户名 / 本机路径 / 专有词） | `check_sensitive.md` |
 | `sync_paths/sync_paths.py` | 配置路径检查与修复（**工作区专用，不随仓库分发**） | `sync_paths.md` |
-| `commit/commit.py` | 一键提交：`add → commit → push`，含 `--check` 模式供 git 钩子调用 | `commit.md` |
+| `commit/commit.py` | 一键提交：`add → commit → push`，校验 Conventional Commits 提交信息，含 `--check` 模式供 git 钩子调用 | `commit.md` |
 | `video2text/video2text.py` | 视频 / 合集增量转文字：默认仅字幕，可选本地转写与分块恢复 | `video2text.md` |
 | `spec_sync/spec_sync.py` | 项目规范副本一致性：比对原件与副本，不一致时可用原件覆盖（**工作区专用，不随仓库分发**） | `spec_sync.md` |
 | `pdf_upright/pdf_upright.py` | PDF 转正：把「横躺」的课件 PDF 就地转正为 16:9，不重编码 | `pdf_upright.md` |

@@ -3,19 +3,26 @@
 """
 commit.py — 一键提交脚本（Python 版，Windows 可直接运行）
 
-用法：
-    python commit.py                     # 以默认说明「更新笔记」提交并推送
-    python commit.py "说明"               # 以指定说明提交并推送
-    python commit.py "说明" -y            # 跳过确认
-    python commit.py "说明" --dry-run     # 只显示将要提交的内容，不实际执行
-    python commit.py "说明;另一条" --log config    # 同时写入 CHANGELOG 的「tex 配置调整」
-    python commit.py "说明;另一条" --log content   # 同时写入 CHANGELOG 的「正文内容调整」
-    python commit.py "说明" --log auto            # 按关键词自动判断分类
+提交信息遵循 Conventional Commits 1.0.0（标准九类）：
+    <type>(<scope>): <祈使句描述>
+    [空行 + 可选正文]
 
-说明：
-    · 提交说明中用分号分隔的多个片段，写入 CHANGELOG 时会拆成多个列表项。
-    · --log 会在提交前改写 CHANGELOG.md，将其与本次改动一并提交。
-    · 推送走 SSH（GitHub 443 端口已配置）。
+用法：
+    python commit.py "feat(terms): 补入 12 条待终审条目"
+    python commit.py "fix(content): 改正常数 3 的笔误" -y
+    python commit.py "fix(content): 改正常数 3 的笔误" --dry-run
+    python commit.py "docs(readme): 精简目录说明" --log auto
+    python commit.py "docs(readme): 精简目录说明" --log config
+    python commit.py "docs(readme): 精简目录说明" --path README.md
+
+    --log 分类：
+      config   写入 CHANGELOG 的「tex 配置调整」
+      content  写入 CHANGELOG 的「正文内容调整」
+      auto     按 type/scope 自动判断（规则见 classify）
+    写入 CHANGELOG 时只保留冒号后的描述，多个片段用分号分隔。
+    --no-lint 跳过提交信息格式校验（仅应急，不改写历史提交）。
+    --path 可重复，只提交指定路径，其余改动留在工作区。
+    推送走 SSH（GitHub 443 端口已配置）。
 """
 import os
 import re
@@ -28,20 +35,51 @@ from datetime import datetime
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-DEFAULT_MSG = "更新笔记"
+DEFAULT_MSG = "chore(content): 更新笔记"
 
-# 自动分类用的关键词（命中即归入「tex 配置调整」，否则归「正文内容调整」）
-CONFIG_KEYS = ["符号", "symbols", "structure", "cwl", "补全", "编号", "目录",
-               "README", "CHANGELOG", "脚本", "commit", "setup_mode", "脱敏",
-               "忽略", "配置", "模板", "环境参数", "记号", "编译", "初始提交"]
+# 标准九类（Conventional Commits 1.0.0 + commitlint 常用集合的子集）
+ALLOWED_TYPES = ("build", "chore", "docs", "feat", "fix",
+                 "refactor", "revert", "style", "test")
 
-USAGE = """用法：python commit.py [说明] [-y] [--dry-run] [--log config|content|auto]
+# 标题：<type>(<scope>)!: <描述>，冒号必须是半角并跟一个空格；scope 为小写英文标识
+HEADER_RE = re.compile(
+    r"^(build|chore|docs|feat|fix|refactor|revert|style|test)"
+    r"(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: (\S.*)$")
 
-  说明          提交说明，省略则用「更新笔记」
-  -y            跳过提交前确认
-  --dry-run     只显示将提交的文件与说明，不实际执行
-  --log 分类    同时把说明写入 CHANGELOG.md，分类取 config / content / auto
-"""
+# auto 分类口径：这些 type 一律进「tex 配置调整」；其余看 scope 是否属于配置域
+CONFIG_TYPES = {"build", "docs", "style", "test"}
+CONFIG_SCOPES = {"build", "changelog", "config", "docs", "readme", "setup",
+                 "structure", "tex", "toc", "tooling", "tools"}
+
+USAGE = """用法：python commit.py "<type>(<scope>): <描述>" [选项]
+
+  type 取 feat / fix / docs / refactor / style / chore / build / test / revert 九类之一；
+  scope 可选，小写英文，常用 terms / content / materials / docs / tex / tooling / toc / source。
+  描述用中文祈使句，句末不加标点，整个标题不超过 72 字符；正文与标题之间空一行。
+
+  选项
+  -y              跳过提交前确认
+  --dry-run       只显示将提交的文件与说明，不实际执行
+  --log 分类      同时把描述写入 CHANGELOG.md，分类取 config / content / auto
+  --path 路径     只提交指定路径，可重复
+  --no-lint       跳过提交信息格式校验（仅应急）
+"""""
+
+LINT_HELP = """提交信息格式（Conventional Commits 1.0.0）：
+  <type>(<scope>): <描述>
+  <空行>
+  <可选正文：为什么改、边界>
+
+  type：feat 新增内容或能力；fix 修正错误；docs 只动说明文档；
+        refactor 重排不改语义；style 纯格式；chore 常规维护；
+        build 编译与样式配置；test 测试与验收；revert 回退。
+  scope：terms / content / materials / docs / tex / tooling / toc / source 等小写英文。
+  描述：中文祈使句，句末不加标点，标题整体不超过 72 字符。
+  示例：feat(terms): 补入 12 条待终审条目
+        fix(content): 改正常数 3 的笔误
+        docs(readme): 删除目录树并改指台账
+        chore(terms): 合并重复键 8 组
+  应急可用 --no-lint 跳过校验。"""
 
 
 def git(args):
@@ -56,9 +94,52 @@ def git(args):
         return False, "", "未找到命令：git"
 
 
+class MessageError(ValueError):
+    """提交说明不符合约定。"""
+
+
+def parse_message(msg):
+    """解析并校验提交说明，返回 dict(type, scope, breaking, desc, body)。
+
+    规则：首行为 <type>(<scope>)!: <描述>（冒号半角加空格，scope 可省）；
+    描述非空、不以标点结尾；整条首行不超过 72 字符；有正文时第二行必须为空行。
+    """
+    text = (msg or "").strip("\n")
+    if not text.strip():
+        raise MessageError("提交说明为空")
+    lines = text.splitlines()
+    header = lines[0].rstrip()
+    if len(header) > 72:
+        raise MessageError(f"标题 {len(header)} 字符，超过 72 字符上限")
+    m = HEADER_RE.match(header)
+    if not m:
+        raise MessageError("标题不符合 <type>(<scope>): <描述>，须用英文半角冒号加空格")
+    typ, scope, bang, desc = m.group(1), m.group(2), m.group(3), m.group(4).strip()
+    if not desc:
+        raise MessageError("冒号后缺少描述")
+    if desc[-1] in "。.；;，,、":
+        raise MessageError("描述末尾不要加标点")
+    if len(lines) > 1 and lines[1].strip() != "":
+        raise MessageError("标题与正文之间要空一行")
+    body = "\n".join(lines[1:]).strip()
+    return {"type": typ, "scope": scope or "", "breaking": bool(bang),
+            "desc": desc, "body": body}
+
+
+def lint_message(msg):
+    """校验通过返回 (True, dict)，失败返回 (False, 原因)。"""
+    try:
+        return True, parse_message(msg)
+    except MessageError as ex:
+        return False, str(ex)
+
+
 def classify(msg):
-    low = msg.lower()
-    return "config" if any(k.lower() in low for k in CONFIG_KEYS) else "content"
+    """auto 分类：docs/build/style/test 或配置域 scope 归 config，其余归 content。"""
+    parsed = parse_message(msg)
+    if parsed["type"] in CONFIG_TYPES or parsed["scope"] in CONFIG_SCOPES:
+        return "config"
+    return "content"
 
 
 # ---------------------------------------------------------------- 敏感信息检查
@@ -160,7 +241,9 @@ def update_changelog(path, msg, mode):
 
     now = datetime.now()
     year, month, day = f"{now.year} 年", f"{now.month} 月", now.strftime("%Y-%m-%d")
-    items = [p.strip() for p in re.split(r"[;；]", msg) if p.strip()]
+    # CHANGELOG 只收冒号后的裸描述（去掉 type/scope 前缀），多片段按分号拆条
+    desc = parse_message(msg)["desc"] if HEADER_RE.match(msg.splitlines()[0]) else msg
+    items = [p.strip() for p in re.split(r"[;；]", desc) if p.strip()]
 
     head, _, tail = text.partition(section)
 
@@ -297,29 +380,54 @@ def main():
 
     dry = "--dry-run" in argv
     yes = "-y" in argv
+    no_lint = "--no-lint" in argv
     log_mode = None
     if "--log" in argv:
         i = argv.index("--log")
         log_mode = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("-") else "auto"
         del argv[i:i + 2]
+    # --path 可重复，限定本次提交的路径。不给则提交工作区全部改动——
+    # 并行会话各有半成品时，全量暂存会把别人的未完成改动一起带进提交。
+    only = []
+    while "--path" in argv:
+        i = argv.index("--path")
+        if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
+            print("[错误] --path 后面要跟一个路径；可重复写多次。")
+            return 1
+        only.append(argv[i + 1])
+        del argv[i:i + 2]
     argv = [a for a in argv if not a.startswith("-")]
     msg = argv[0] if argv else DEFAULT_MSG
 
+    # 1.5) 提交信息校验（--no-lint 仅应急跳过）
+    if not no_lint:
+        ok_msg, info = lint_message(msg)
+        if not ok_msg:
+            print(f"[错误] 提交说明不符合约定：{info}\n")
+            print(LINT_HELP)
+            return 1
+
     # 1) 检查改动
-    ok, status, err = git(["status", "--porcelain"])
+    ok, status, err = git(["status", "--porcelain"] + (["--"] + only if only else []))
     if not ok:
         print(f"[错误] 不是 git 仓库，或 git 不可用：\n  {err}")
         return 1
     if not status:
-        print("没有改动，无需提交。")
+        print("没有改动，无需提交。" if not only else "指定路径没有改动，无需提交。")
         return 0
 
     files = status.splitlines()
-    print(f"将要提交 {len(files)} 个文件的改动：")
-    for line in files[:15]:
-        print(f"  {line}")
-    if len(files) > 15:
-        print(f"  …（其余 {len(files) - 15} 个）")
+    if only:
+        print(f"本次只提交这 {len(only)} 个路径：")
+        for p in only:
+            print(f"  {p}")
+        print(f"（范围内共 {len(files)} 个文件有改动）")
+    else:
+        print(f"将要提交 {len(files)} 个文件的改动：")
+        for line in files[:15]:
+            print(f"  {line}")
+        if len(files) > 15:
+            print(f"  …（其余 {len(files) - 15} 个）")
     print(f"\n提交说明：{msg}")
 
     # 2) CHANGELOG 联动
@@ -365,8 +473,12 @@ def main():
             return 0
 
     # 4) 暂存
-    print("\n==> 暂存改动")
-    ok, _, err = git(["add", "-A"])
+    if only:
+        print(f"\n==> 暂存指定路径（{len(only)} 项）")
+        ok, _, err = git(["add", "--"] + only)
+    else:
+        print("\n==> 暂存工作区全部改动")
+        ok, _, err = git(["add", "-A"])
     if not ok:
         print(f"[错误] 暂存失败：\n  {err}")
         return 1
@@ -382,7 +494,7 @@ def main():
             print(f"  …（其余 {len(hits) - 15} 处）")
         print("\n处理办法：把这些内容改掉或删掉，再重新运行本脚本。")
         print("若已确认无误、确实要提交，可绕开本检查：")
-        print('  git commit -m "说明" && git push')
+        print('  git commit -m "chore(content): 说明" && git push')
         return 1
 
     # 6) 提交
