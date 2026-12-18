@@ -143,7 +143,7 @@ section`、3 层→`chapter, section, subsection`、4 层及以上→`part` 起�
 - `record.md` 里能从仓库自身推出来的字段直接填好：`TeX`、`印作`（文件名去编号、下划线换空格）、
   `来源PDF` 与 `章级来源`（读 `Source.md` 的「覆盖」条目）。页码没有依据，写「待填写」；
   法文来源补一行 `原题：待填写`。
-- `<缩写>_Content.md` 不在这里生成：它由 `.workbuddy/tools/content_catalog.py` 从台账算，
+- `<缩写>_Content.md` 不在这里生成：它由 `.workbuddy/tools/book/content_catalog.py` 从台账算，
   本工具只调用它。两处各写一份格式正是当初跑偏的原因。
 - 只补缺失：已存在的 `record.md`、`review.md`、`body.md` 一律不动，可以反复跑。
 - `--materials <笔记>` 对已有笔记补骨架（每目 `images/`、每节 `review.md`、重生成 Content.md），
@@ -831,7 +831,7 @@ def material_entries(tree, levels):
 
 
 def catalog_script():
-    """`<缩写>_Content.md` 的唯一生成器（`.workbuddy/tools/content_catalog.py`）。
+    """`<缩写>_Content.md` 的唯一生成器（`.workbuddy/tools/book/content_catalog.py`）。
 
     放在 `.workbuddy/` 不在 `Tools/`：它是项目私有工具，`Tools/` 要能单独发布。
     找不到时降级为「打印命令」，不在这里另写一份格式 —— 两处各写一份正是当初跑偏的原因。

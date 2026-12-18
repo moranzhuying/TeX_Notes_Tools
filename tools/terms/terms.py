@@ -8,7 +8,7 @@
 | 项 | 脚本 | 干什么 |
 |---|---|---|
 | 全量体检 | `.workbuddy/tools/terms/health.py` | 结构体检 + 注入生成 + 统计一致 + 视图新鲜度，任一失败退出 1 |
-| 注入体检 | `.workbuddy/tools/glossary_inject.py --book <书> --check` | 注入块条数与字符数 |
+| 注入体检 | `.workbuddy/tools/terms/glossary_inject.py --book <书> --check` | 注入块条数与字符数 |
 | 节映射   | `.workbuddy/tools/terms/map_units.py [--book <书>]` | 重建术语—节映射，写 `outputs/terms/<书>.md` 与 `.json`；不带 `--book` 全量跑才更新 `summary.md` |
 | 表格体检 | `.workbuddy/tools/terms/lint.py [--book <书>]` | 结构错误 + 语义错误 + 告警（判据以 `lint.py` 为准） |
 | 候选回流 | `.workbuddy/tools/terms/absorb_candidates.py --book <书> --file <md>` | 本目 `record.md` 末尾「## 术语候选」→ 表内「待终审」，不加 `--write` 只预演 |

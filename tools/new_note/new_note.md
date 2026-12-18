@@ -61,7 +61,7 @@ python new_note.py MyNote --outline outline.md --intro --summary
 - `body.md`、`proof.md`：正文草稿与证明稿的「首次完整输出 / 最终采用稿」两栏。
 - `record.md`：`TeX`、`印作`、`来源PDF`、`章级来源` 由工具从大纲与 `Source.md` 的「覆盖」条目算出；`PDF 页序号`、`印刷页码` 写 `待填写`；法文来源补 `原题：待填写`；证明与待核对写 `未检查`。字段与顺序照规范，缺依据的字段留空不删行。
 - `Materials/C##/S##/review.md`：每行一目，十个审核阶段默认「未检查」。
-- `<缩写>_Content.md`：**不在这里生成**，由 `.workbuddy/tools/content_catalog.py` 从台账算，本工具只调用它；找不到那个脚本时打印要跑的命令，不另写一份格式。
+- `<缩写>_Content.md`：**不在这里生成**，由 `.workbuddy/tools/book/content_catalog.py` 从台账算，本工具只调用它；找不到那个脚本时打印要跑的命令，不另写一份格式。
 
 只补缺失：已存在的 `record.md`、`review.md`、`body.md`、`proof.md` 一律不动，可以反复跑。习题不计入正文资料。新书不复制模板 Materials 或 BOOK_Content.md，按自身大纲重建，避免模板样例污染。含来源材料的项目须保持私有。
 
