@@ -8,8 +8,7 @@
 python commit.py "feat(terms): 补入 12 条待终审条目"
 python commit.py "fix(content): 改正常数 3 的笔误" -y
 python commit.py "fix(content): 改正常数 3 的笔误" --dry-run
-python commit.py "docs(readme): 删除目录树并改指台账" --log auto
-python commit.py "docs(readme): 删除目录树并改指台账" --log config
+python commit.py "fix(terms): 修正三条页码" --log
 python commit.py "docs(readme): 删除目录树并改指台账" --path README.md
 python commit.py --help
 ```
@@ -35,9 +34,7 @@ python commit.py --help
 | （位置参数）`"<type>(<scope>): <描述>"` | 提交说明；省略则用默认的 `chore(content): 更新笔记` |
 | `-y` | 跳过提交前的 `[y/N]` 确认（脚本化调用时使用） |
 | `--dry-run` | 只列出将要提交的文件与提交说明，不执行任何 git 操作 |
-| `--log config` | 提交前把描述写入 `CHANGELOG.md` 的「tex 配置调整」 |
-| `--log content` | 同上，写入「正文内容调整」 |
-| `--log auto` | 按 type/scope 自动判断写入哪一节 |
+| `--log` | 提交前把描述写入 `CHANGELOG.md` 当天日期小节，按 commit type 归入 `### 新增 / 变更 / 修复 / 移除`（旧值 config/content/auto 仍接受但不再改变分类） |
 | `--path <路径>` | 只提交指定路径，可重复；不给则暂存工作区全部改动 |
 | `--no-lint` | 跳过提交信息格式校验（仅应急） |
 | `--check` | 只跑本机信息扫描、不提交，命中时以非 0 退出。供 `pre-commit` 钩子调用，绕开本脚本直接 `git commit` 也能拦下 |
@@ -134,20 +131,20 @@ python commit.py --help
 
 ## 与 CHANGELOG 联动
 
-`--log` 会把提交说明写入 `CHANGELOG.md`，格式与手工维护的一致：
+`--log` 会把提交说明写入 `CHANGELOG.md` 当天日期小节，体例参照
+[Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循
+[Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)：
 
-- 只写冒号后的**裸描述**，去掉 `type(scope):` 前缀；正文不进 CHANGELOG。
-- 自动定位到当天的日期小节；当天没有则新建，**按日期倒序**插在合适位置。
-- 同一天多次提交，自动编号为「第 N 次提交」。
-- 描述中的**分号**（`;` 或 `；`）会拆成多个列表项。
+- 只写冒号后的描述，去掉 `type(scope):` 前缀；正文不进 CHANGELOG。
+- 日期标题 `## [YYYY-MM-DD]`，最新在上；其下按类别分子节。
+- 类别按 commit type 映射：`feat` → `新增`，`fix` → `修复`，其余 → `变更`（`revert` 亦归 `变更`）。
+- 同一天多次提交追加到同一日期下；描述中的分号（`;` 或 `；`）拆成多条列表项。
+- 历史条目保存在 `## 历史记录` 段，不参与自动写入。
 
 ```bash
-# 写入「正文内容调整」，生成两条列表项
-python commit.py "fix(terms): 修正三条页码;补两条引句" --log content
+# 当天首次写入：建立 ## [YYYY-MM-DD] 与 ### 修复
+python commit.py "fix(terms): 修正三条页码;补两条引句" --log
 
-# 自动判断：type 为 docs/build/style/test，或 scope 属于配置域 → 配置节；否则 → 内容节
-python commit.py "docs(readme): 精简目录说明" --log auto
-python commit.py "feat(content): 补写第 4 章第一节" --log auto
+# 同一天再写 feat：在日期小节内新增 ### 新增 并排在 ### 变更 之前
+python commit.py "feat(content): 补写第 4 章第一节" --log
 ```
-
-`auto` 分类规则：`docs`、`build`、`style`、`test` 一律进「tex 配置调整」；其余类型看 scope，scope 属于 `tex`、`structure`、`docs`、`readme`、`changelog`、`toc`、`source`、`tooling`、`tools`、`build`、`setup`、`config` 时进配置节，否则进「正文内容调整」。判断不准时显式指定 `config` 或 `content`。

@@ -11,15 +11,12 @@ commit.py — 一键提交脚本（Python 版，Windows 可直接运行）
     python commit.py "feat(terms): 补入 12 条待终审条目"
     python commit.py "fix(content): 改正常数 3 的笔误" -y
     python commit.py "fix(content): 改正常数 3 的笔误" --dry-run
-    python commit.py "docs(readme): 精简目录说明" --log auto
-    python commit.py "docs(readme): 精简目录说明" --log config
+    python commit.py "fix(terms): 修正三条页码" --log
     python commit.py "docs(readme): 精简目录说明" --path README.md
 
-    --log 分类：
-      config   写入 CHANGELOG 的「tex 配置调整」
-      content  写入 CHANGELOG 的「正文内容调整」
-      auto     按 type/scope 自动判断（规则见 classify）
-    写入 CHANGELOG 时只保留冒号后的描述，多个片段用分号分隔。
+    --log：把冒号后的描述写入 CHANGELOG.md 当天的日期小节，
+      类别按 commit type 映射（feat→新增，fix→修复，其余→变更）；
+      旧的 config/content 值仍被接受但不再改变分类。
     --no-lint 跳过提交信息格式校验（仅应急，不改写历史提交）。
     --path 可重复，只提交指定路径，其余改动留在工作区。
     推送走 SSH（GitHub 443 端口已配置）。
@@ -46,10 +43,17 @@ HEADER_RE = re.compile(
     r"^(build|chore|docs|feat|fix|refactor|revert|style|test)"
     r"(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: (\S.*)$")
 
-# auto 分类口径：这些 type 一律进「tex 配置调整」；其余看 scope 是否属于配置域
-CONFIG_TYPES = {"build", "docs", "style", "test"}
-CONFIG_SCOPES = {"build", "changelog", "config", "docs", "readme", "setup",
-                 "structure", "tex", "toc", "tooling", "tools"}
+# CHANGELOG 类别映射（Keep a Changelog 风格）
+CATEGORY_BY_TYPE = {"feat": "新增", "fix": "修复"}
+CATEGORY_ORDER = ["新增", "变更", "修复", "移除"]
+
+# 兼容旧 --log 参数：只接受不报错，分类以 type 为准
+LEGACY_LOG_VALUES = {"config", "content", "auto"}
+
+
+def category_of(msg):
+    """按 Conventional Commits 的 type 映射到 Keep a Changelog 类别。"""
+    return CATEGORY_BY_TYPE.get(parse_message(msg)["type"], "变更")
 
 USAGE = """用法：python commit.py "<type>(<scope>): <描述>" [选项]
 
@@ -60,7 +64,7 @@ USAGE = """用法：python commit.py "<type>(<scope>): <描述>" [选项]
   选项
   -y              跳过提交前确认
   --dry-run       只显示将提交的文件与说明，不实际执行
-  --log 分类      同时把描述写入 CHANGELOG.md，分类取 config / content / auto
+  --log           同时把描述按 type 写入 CHANGELOG.md 当天日期小节（feat→新增，fix→修复，其余→变更）
   --path 路径     只提交指定路径，可重复
   --no-lint       跳过提交信息格式校验（仅应急）
 """""
@@ -132,14 +136,6 @@ def lint_message(msg):
         return True, parse_message(msg)
     except MessageError as ex:
         return False, str(ex)
-
-
-def classify(msg):
-    """auto 分类：docs/build/style/test 或配置域 scope 归 config，其余归 content。"""
-    parsed = parse_message(msg)
-    if parsed["type"] in CONFIG_TYPES or parsed["scope"] in CONFIG_SCOPES:
-        return "config"
-    return "content"
 
 
 # ---------------------------------------------------------------- 敏感信息检查
@@ -225,77 +221,76 @@ def scan_sensitive():
     return hits
 
 
-def update_changelog(path, msg, mode):
-    """把提交说明写入 CHANGELOG.md 对应日期下，返回 (是否写入, 说明)。"""
+def update_changelog(path, msg, mode=None):
+    """把提交说明写入 Keep a Changelog 格式的 CHANGELOG.md，返回 (是否写入, 说明)。
+
+    文件格式：`## [YYYY-MM-DD]` 日期小节（最新在上），其下按 `### 新增 / 变更 / 修复 / 移除` 分类。
+    类别由 commit type 决定；mode 参数仅为兼容旧调用保留。
+    """
     if not os.path.isfile(path):
         return False, "未找到 CHANGELOG.md"
 
     with open(path, "r", encoding="utf-8", newline="") as f:
         text = f.read()
 
-    section = {"config": "## tex 配置调整", "content": "## 正文内容调整"}[mode]
-    if section not in text:
-        return False, (
-            "CHANGELOG.md 中未找到「{}」节；当前用的是"
-            "「## YYYY-MM-DD 更新概览」格式，请手动补记".format(section))
+    if not re.search(r"^## \[\d{4}-\d{2}-\d{2}\]", text, re.M):
+        return False, "CHANGELOG.md 不是 Keep a Changelog 格式（缺 ## [YYYY-MM-DD] 日期标题）"
 
-    now = datetime.now()
-    year, month, day = f"{now.year} 年", f"{now.month} 月", now.strftime("%Y-%m-%d")
-    # CHANGELOG 只收冒号后的裸描述（去掉 type/scope 前缀），多片段按分号拆条
     desc = parse_message(msg)["desc"] if HEADER_RE.match(msg.splitlines()[0]) else msg
     items = [p.strip() for p in re.split(r"[;；]", desc) if p.strip()]
+    if not items:
+        return False, "提交说明没有可写入的描述"
+    cat = category_of(msg)
+    day = datetime.now().strftime("%Y-%m-%d")
+    lines = text.splitlines()
 
-    head, _, tail = text.partition(section)
+    date_re = re.compile(r"^## \[" + re.escape(day) + r"\]\s*$")
+    dstart = next((i for i, l in enumerate(lines) if date_re.match(l)), None)
+    if dstart is None:
+        first = next((i for i, l in enumerate(lines) if re.match(r"^## \[", l)), None)
+        if first is None:
+            first = next((i for i, l in enumerate(lines) if re.match(r"^## ", l)), len(lines))
+        block = [f"## [{day}]", "", f"### {cat}", ""] + [f"- {x}" for x in items] + [""]
+        if first > 0 and lines[first - 1].strip():
+            block = [""] + block
+        if first < len(lines) and lines[first].strip():
+            block = block + [""]
+        lines[first:first] = block
+        out = "\n".join(lines).rstrip("\n") + "\n"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(out)
+        return True, f"已写入 CHANGELOG.md（{day} · {cat}）"
 
-    # 该分类段的正文（到下一个 ## 为止）
-    m = re.search(r"^(## .*)$", tail, re.M)
-    body = tail[:m.start()] if m else tail
-    rest = tail[m.start():] if m else ""
-
-    # 定位/新建「日」小节，并计算当天已有的提交次数
-    day_head = f"##### {day}"
-    if day_head in body:
-        # 统计该日已有的「第 N 次提交」数目
-        seg_start = body.index(day_head)
-        # 到「下一个标题」为止（不只下一个日标题）——否则当天恰为某月末日时，
-        # 段尾会吞掉下个月的「#### N 月」标题，使新提交块被插到错误的月份下。
-        nxt = re.search(r"^#{2,} ", body[seg_start + len(day_head):], re.M)
-        seg_end = seg_start + len(day_head) + (nxt.start() if nxt else len(body) - seg_start - len(day_head))
-        seg = body[seg_start:seg_end]
-        count = len(re.findall(r"^\*\*第 \d+ 次提交\*\*", seg, re.M))
-        new_block = f"**第 {count + 1} 次提交**\n\n" + "".join(f"- {i}\n" for i in items) + "\n"
-        body = body[:seg_end].rstrip("\n") + "\n\n" + new_block + body[seg_end:].lstrip("\n")
+    dend = next((j for j in range(dstart + 1, len(lines)) if re.match(r"^## ", lines[j])), len(lines))
+    chead = next((j for j in range(dstart + 1, dend)
+                  if re.match(r"^###\s+" + re.escape(cat) + r"\s*$", lines[j])), None)
+    if chead is None:
+        # 按固定顺序插入类别；找不到顺位就在日期小节末尾新建
+        rank = CATEGORY_ORDER.index(cat) if cat in CATEGORY_ORDER else len(CATEGORY_ORDER)
+        insert_at = dend
+        for j in range(dstart + 1, dend):
+            m = re.match(r"^###\s+(.+?)\s*$", lines[j])
+            if m and m.group(1) in CATEGORY_ORDER and CATEGORY_ORDER.index(m.group(1)) > rank:
+                insert_at = j
+                break
+        while insert_at > dstart + 1 and not lines[insert_at - 1].strip():
+            insert_at -= 1
+        block = ["", f"### {cat}", ""] + [f"- {x}" for x in items]
+        if insert_at < len(lines) and lines[insert_at].strip():
+            block.append("")
+        lines[insert_at:insert_at] = block
     else:
-        new_block = (f"{day_head}\n\n**第 1 次提交**\n\n"
-                     + "".join(f"- {i}\n" for i in items) + "\n")
-        # 依 年 → 月 → 日 的倒序定位插入点
-        block = ""
-        if f"### {year}" not in body:
-            block = f"### {year}\n\n"
-        if f"#### {month}" not in body:
-            block += f"#### {month}\n\n"
-        if f"### {year}" in body:
-            yi = body.index(f"### {year}")
-            if f"#### {month}" in body[yi:]:
-                mi = yi + body[yi:].index(f"#### {month}")
-                # 插到该月下最前（倒序）
-                line_end = body.find("\n", mi)
-                line_end = len(body) if line_end < 0 else line_end + 1
-                body = body[:line_end] + "\n" + new_block + body[line_end:].lstrip("\n")
-            else:
-                # 该年存在但本月没有：插到该年标题行之后
-                line_end = body.find("\n", yi)
-                line_end = len(body) if line_end < 0 else line_end + 1
-                body = body[:line_end] + "\n" + block + new_block + body[line_end:].lstrip("\n")
-        else:
-            # 该年不存在：插到本分类段最前
-            body = block + new_block + "\n" + body.lstrip("\n")
+        cend = next((j for j in range(chead + 1, dend) if re.match(r"^### ", lines[j])), dend)
+        at = cend
+        while at > chead + 1 and not lines[at - 1].strip():
+            at -= 1
+        lines[at:at] = [f"- {x}" for x in items]
 
-    out = head + section + "\n\n" + body.strip("\n") + "\n" + ("\n" + rest.lstrip("\n") if rest else "")
+    out = "\n".join(lines).rstrip("\n") + "\n"
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(out)
-    label = "tex 配置调整" if mode == "config" else "正文内容调整"
-    return True, f"已写入 CHANGELOG.md 的「{label}」（{day}）"
+    return True, f"已写入 CHANGELOG.md（{day} · {cat}）"
+
 
 
 def diagnose(err):
@@ -433,12 +428,9 @@ def main():
     # 2) CHANGELOG 联动
     log_target = None
     if log_mode:
-        mode = classify(msg) if log_mode == "auto" else log_mode
-        if mode not in ("config", "content"):
-            print(f"[错误] --log 的分类应为 config / content / auto，收到「{log_mode}」")
-            return 1
+        cat = category_of(msg)
         if dry:
-            print(f"[预览] 将写入 CHANGELOG.md（{mode}）")
+            print(f"[预览] 将写入 CHANGELOG.md（{cat}）")
         else:
             # CHANGELOG 定位：先看脚本同级（笔记仓库根，脚本就在仓库根），
             # 再逐级上探（Tools 布局下脚本在 tools/commit/，Tools 根在上两级）。
@@ -453,7 +445,7 @@ def main():
                     break
                 d = parent
             target = next((c for c in cands if os.path.isfile(c)), cands[0])
-            written, info = update_changelog(target, msg, mode)
+            written, info = update_changelog(target, msg)
             print(("[提示] " if not written else "[OK] ") + info)
             if not written and log_mode != "auto":
                 return 1
