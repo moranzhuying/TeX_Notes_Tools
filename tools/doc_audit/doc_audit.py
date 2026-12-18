@@ -70,7 +70,7 @@ def books(root: Path) -> list[Path]:
     判据是「有 Materials 或 Content」**且**「在自己仓库根上是 git 仓库」：
     `LaTeX_Notes/` 下除十本笔记外还放着模板的可运行副本（`Daily_Memo` 是
     Math-Article-Writing-Template 的副本，有 Content 但无 Materials、无 `.git`），
-    它不是笔记，算进分母会让规范 §2.1 的 10/10 永远对不上。
+    它不是笔记，算进分母会让规范 2.1 的覆盖检查永远对不上。
     """
     notes = root / "LaTeX_Notes"
     out = []

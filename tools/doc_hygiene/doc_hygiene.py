@@ -12,7 +12,7 @@
                找到新位置并改写，找不到就把引用换成仍存在的上位目录，整行只剩
                该引用时删行，三种处理都进回报。
 2. `emoji`     符号徽记与 Emoji，直接删；删空的行走删行流程。
-3. `banned`    `AGENTS.md` 里的禁用词与「禁用短语（49 条）」，短语表运行时解析，
+3. `banned`    用户级 `MEMORY.md`「对话文风与展示」一节的禁用清单（旧格式 `AGENTS.md` 仍兼容），短语表运行时解析，
                不在代码里留副本；句首赘语可以直接去掉，其余只报。
 4. `review`    根因叙述、排查过程、已完成任务的过程叙述、箭头速记、碎片并列、
                句末括号补充，一律只报「待核实」，不自动改。
@@ -132,28 +132,52 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s，。、；：！？,.;:!?\"'“”‘’（）()《》\[\]—…\-]", "", s)
 
 
+def _phrase_pat(item: str) -> re.Pattern:
+    parts = re.split(r"(xx)", item)
+    pat = "".join(".{1,}" if x == "xx" else re.escape(_norm(x)) for x in parts)
+    return re.compile("^" + pat + "$")
+
+
 def load_banned(root: Path) -> tuple[list[str], list[tuple[str, re.Pattern]]]:
-    p = root / "AGENTS.md"
-    if not p.is_file():
-        return [], []
-    text = read_text(p)
+    """禁用清单单源在用户级 MEMORY.md 的「对话文风与展示」一节；旧格式 AGENTS.md 仍兼容。"""
     words: list[str] = []
-    for ln in text.splitlines():
-        if ln.startswith("禁用词："):
-            words += [w.strip() for w in ln.split("：", 1)[1].split("、") if w.strip()]
     phrases: list[tuple[str, re.Pattern]] = []
-    m = re.search(r"###\s*禁用短语[^\n]*\n(.*?)(?=\n##\s|\Z)", text, re.S)
-    if m:
-        for ln in m.group(1).splitlines():
-            if "｜" not in ln:
-                continue
-            for item in ln.split("｜"):
-                item = item.strip()
-                if not item:
+    p = root / "AGENTS.md"
+    if p.is_file():
+        text = read_text(p)
+        for ln in text.splitlines():
+            if ln.startswith("禁用词："):
+                words += [w.strip() for w in ln.split("：", 1)[1].split("、") if w.strip()]
+        m = re.search(r"###\s*禁用短语[^\n]*\n(.*?)(?=\n##\s|\Z)", text, re.S)
+        if m:
+            for ln in m.group(1).splitlines():
+                if "｜" not in ln:
                     continue
-                parts = re.split(r"(xx)", item)
-                pat = "".join(".{1,}" if x == "xx" else re.escape(_norm(x)) for x in parts)
-                phrases.append((item, re.compile("^" + pat + "$")))
+                for item in ln.split("｜"):
+                    item = item.strip()
+                    if item:
+                        phrases.append((item, _phrase_pat(item)))
+    if words or phrases:
+        return words, phrases
+    for up in sorted(WORKBUDDY.glob("user-*-personal/MEMORY.md")):
+        m = re.search(r"^##\s*对话文风与展示[^\n]*\n(.*?)(?=\n##\s|\Z)", read_text(up), re.S | re.M)
+        if not m:
+            continue
+        for ln in m.group(1).splitlines():
+            s = ln.strip()
+            bm = re.match(r"^-\s*([^：]+)：(.+)$", s)
+            if not bm:
+                continue
+            cat, rest = bm.group(1).strip(), bm.group(2).strip()
+            if cat == "句式":
+                continue
+            items = [x.strip() for x in rest.split("、") if x.strip()]
+            if cat in ("套话与免责", "自称预告"):
+                words += [x.rstrip("…") for x in items if x.rstrip("…")]
+            else:
+                phrases += [(x, _phrase_pat(x)) for x in items]
+        if words or phrases:
+            break
     return words, phrases
 
 
@@ -403,7 +427,7 @@ def process_file(p: Path, root: Path, idx: Index, words, phrases,
         if in_fence:
             out.append(ln)
             continue
-        if re.match(r"^###\s*禁用短语", s):
+        if re.match(r"^###\s*禁用短语", s) or re.match(r"^##\s*对话文风与展示", s):
             in_rules = True
         elif re.match(r"^##\s", s):
             in_rules = False
