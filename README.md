@@ -34,6 +34,7 @@
 | `doc_hygiene/doc_hygiene.py` | 文档卫生：符号与失效引用可就地修，风格问题只报不改，可常驻监测 | `doc_hygiene.md` |
 | `show_memory/show_memory.py` | 查看工作记录（已从面板移除，需要时单独运行） | `show_memory.md` |
 | `tex2docx/preprocess.py` | LaTeX 转 Word 预处理：把定理环境 / 交叉引用 / 自定义宏改写成 Pandoc 能转换的形式（**非面板项**） | `preprocess.md` |
+| `build_single/build_single.py` | 只读的单章隔离编译：生成临时单章入口到 `tmp/build/single/`，不改仓库文件（**非面板项**） | `build_single.md` |
 
 ## launcher.py — 命令行总面板
 
@@ -375,7 +376,7 @@ python new_note/new_note.py <笔记名> --outline <大纲.md> --intro --summary 
 ### 大纲 md 怎么写
 
 文件头是可省的元信息块（`---` 包围、`键: 值`），随后用 **Markdown 标题的层级**表示
-目录层级：最浅的一层就是最外层；行内用 `|` 分隔「目录名」与「中译名」（中译名可省，
+目录层级：最浅的一层就是最外层；行内用 `｜` 分隔「目录名」与「中译名」（中译名可省，
 省了就退用目录名）。可直接抄 `new_note/outline_example.md`。
 
 ```markdown
@@ -499,7 +500,7 @@ python outline_tool/outline_tool.py --export <笔记目录> [输出.md]
 python outline_tool/outline_tool.py --from-text <清单.txt> [输出.md]   # 层级按层数自动推断
 ```
 
-**1. 新建大纲**：粘一份「缩进清单」（`目录名 | 中译名`，缩进表示层级，`END` 结束）
+**1. 新建大纲**：粘一份「缩进清单」（`目录名 ｜ 中译名`，缩进表示层级，`END` 结束）
 → 写成规范的大纲 md，层级模式按清单层数自动推断并写进头部。适合先在草稿里把结构
 列出来，再转成规范文件；事后想换层级，直接改 md 里那行 `levels:` 即可。
 

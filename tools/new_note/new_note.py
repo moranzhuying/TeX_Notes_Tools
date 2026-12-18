@@ -175,13 +175,13 @@ HOOK_SRC = TOOLS_DIR / "check_sensitive" / "pre-commit"
 
 COPY_FILES = [
     ".gitignore", ".gitattributes",
-    "structure.sty", "quiver.sty", "main.tex",
+    "quiver.sty", "main.tex",
     "README.md", "CHANGELOG.md", "Source.md",
     "commit.py", "commit.sh", "commit.md",
     "setup_mode.py", "setup_mode.md",
     "symbols.md", "术语对照表.md", "模板使用规范.md", "正文写作规范.md",
 ]
-COPY_DIRS = ["Content", "ExerciseBook", "Figures"]
+COPY_DIRS = ["preamble", "Content", "ExerciseBook", "Figures"]
 
 SKIP_NAMES = {"__pycache__"}
 SKIP_SUFFIX = {".aux", ".log", ".out", ".toc", ".lof", ".lot", ".fls",

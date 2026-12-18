@@ -151,13 +151,32 @@ def norm(line):
     return " ".join(line.split())
 
 
+def note_root(sty_path):
+    """由符号文件路径取笔记根目录：preamble/macros.tex → 上一级；旧 structure.sty 兼容。"""
+    p = pathlib.Path(sty_path)
+    if p.name == "macros.tex" and p.parent.name == "preamble":
+        return p.parent.parent
+    return p.parent
+
+
+def symbol_file(note_dir):
+    """笔记的符号组件路径：优先 preamble/macros.tex，旧布局回落 structure.sty。"""
+    d = pathlib.Path(note_dir)
+    new = d / "preamble" / "macros.tex"
+    if new.is_file():
+        return new
+    old = d / "structure.sty"
+    return old if old.is_file() else new
+
+
 def backup(path, tag=None, force=False):
     """备份文件。
 
-    structure.sty 默认不备份（笔记端的可由模板重新分发）；
+    structure.sty / preamble/macros.tex 默认不备份（笔记端的可由模板重新分发）；
     但模板自身是唯一真源，调用时须传 force=True 保留可回滚副本。
     """
-    if not force and pathlib.Path(path).name == "structure.sty":
+    p = pathlib.Path(path)
+    if not force and (p.name == "structure.sty" or (p.name == "macros.tex" and p.parent.name == "preamble")):
         return None
     name = f"{path.name}.bak-{tag or stamp()}"
     target = path.with_name(name)
@@ -220,7 +239,7 @@ def resolve_root(cli_root, cfg):
         return pathlib.Path(cfg["root"])
     parent = _workspace()                  # 工作区根（配置优先）
     try:
-        subs = [d for d in parent.iterdir() if d.is_dir() and (d / "structure.sty").is_file()]
+        subs = [d for d in parent.iterdir() if d.is_dir() and (d / "preamble").is_dir() and symbol_file(d).is_file()]
     except OSError:
         subs = []
     return parent if len(subs) >= 2 else _workspace()
@@ -237,8 +256,10 @@ def resolve_template(cli_template, cfg):
             line = line.strip()
             if line and not line.startswith("#"):
                 return pathlib.Path(os.path.expandvars(line))
-    same = SCRIPT_DIR / "structure.sty"
-    return same if same.is_file() else None
+    for cand in (SCRIPT_DIR / "preamble" / "macros.tex", SCRIPT_DIR / "structure.sty"):
+        if cand.is_file():
+            return cand
+    return None
 
 
 def resolve_cwl(cli_cwl, cfg):
@@ -319,7 +340,7 @@ def scan_tree(root):
             if f.is_dir() and not is_ignored_dir(f.name):
                 subdirs[f.name] = count_files(f)
         folders[d.name] = {
-            "note": (d / "structure.sty").is_file(),
+            "note": (d / "preamble" / "macros.tex").is_file() or (d / "structure.sty").is_file(),
             "top_files": top_files,
             "subdirs": subdirs,
             "file_count": count_files(d),
@@ -539,10 +560,17 @@ def definition_end(lines, i):
 
 
 def _module_bounds(lines):
-    """返回 [模块 VI] 与 [模块 VII] 的行索引 (start, end)；结构异常返回 None。"""
+    """返回 [模块 VI] 段的 (start, end)；没有 SEC_END 标记时 end 取文件末尾。
+
+    preamble/macros.tex 是独立组件，模块 VI 之后不再有 [模块 VII]。
+    """
     start = next((i for i, l in enumerate(lines) if SEC_START in l), None)
+    if start is None:
+        return None
     end = next((i for i, l in enumerate(lines) if SEC_END in l), None)
-    if start is None or end is None or end <= start:
+    if end is None:
+        end = len(lines)
+    if end <= start:
         return None
     return start, end
 
@@ -590,7 +618,7 @@ def find_notes(root, template, only=None, exclude=None):
     for d in entries:
         if not d.is_dir() or is_ignored_dir(d.name):
             continue
-        sty = d / "structure.sty"
+        sty = symbol_file(d)
         if not sty.is_file():
             continue
         try:
@@ -615,7 +643,7 @@ def scan_targets(root, template, notes):
     targets = list(notes)
     if template is None:
         return targets
-    src = template.parent
+    src = note_root(template)
     try:
         inside = src.parent.resolve() == pathlib.Path(root).resolve()
     except OSError:
@@ -662,10 +690,11 @@ def diff_notes(template_symbols, notes):
 def note_text_files(sty_path):
     """一本笔记的正文文件：main.tex 与 Content/ 下全部 .tex。"""
     files = []
-    main = sty_path.parent / "main.tex"
+    base = note_root(sty_path)
+    main = base / "main.tex"
     if main.is_file():
         files.append(main)
-    content = sty_path.parent / "Content"
+    content = base / "Content"
     if content.is_dir():
         files.extend(sorted(content.rglob("*.tex")))
     return files
@@ -705,7 +734,7 @@ def locate_symbol(name, notes, limit=3):
             except Exception:
                 continue
             if n:
-                hits.append((note, path.relative_to(sty.parent), n))
+                hits.append((note, path.relative_to(note_root(sty)), n))
                 if len(hits) >= limit:
                     return hits
     return hits

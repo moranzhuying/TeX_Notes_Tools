@@ -12,8 +12,8 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py
 |---|---|---|
 | `spec_copy` | `项目规范.md` 与 `.workbuddy/refs/REF-spec.md` | sha256 相同 |
 | `limits` | `MEMORY.md` / `AGENTS.md` | ≤ 4000 / 8000 字符（注入上限） |
-| `sty` | `structure.sty` 副本 | 13 份、最大同源组 11 份 |
-| `coverage` | README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` | 实测数与规范 §2.1 表里的数字一致 |
+| `sty` | `preamble/` 样式组件组 | 主组 11 份（10 本笔记 + Math-Note）；其余模板各自成组 |
+| `coverage` | README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` | 每本五项必备齐全 |
 | `catalog` | 每份 `*_Content.md` | TeX 路径都存在；正文叶子全部入清单；条数与台账比对（不等只报警） |
 | `dangling` | 活文档里的反引号引用 | `checkpoint-*.md` 在 `.workbuddy/`、`REF-*.md` 在 `refs/`（含 `~/.workbuddy/refs/`）、相对路径存在；旧档名按 `REF-checkpoint-rename.md` 映射放行 |
 | `lag` | `CHANGELOG.md` | 落后最后一次提交 ≤ 30 天 |

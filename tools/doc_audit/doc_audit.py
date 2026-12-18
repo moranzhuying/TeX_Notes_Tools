@@ -6,7 +6,7 @@
 
 1. `spec_copy`   `项目规范.md` 与 `.workbuddy/refs/REF-spec.md` 是否同一份（sha256）。
 2. `limits`      `MEMORY.md` ≤ 4000 字符、项目 `AGENTS.md` ≤ 8000 字符（注入上限）。
-3. `sty`         `structure.sty` 副本总数与同源组大小（11 同源 + 2 分叉）。
+3. `sty`         `preamble/` 样式组件同源组（主组 11 份 = 10 本笔记 + Math-Note；其余模板分叉）。
 4. `coverage`    README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` 是否每本齐全。
                  规范只写「必备」，不写计数，所以这里不比数字，只报缺哪本。
 5. `catalog`     每份 `*_Content.md` 里的 TeX 路径是否存在，条目数是否对得上 Materials 台账。
@@ -115,29 +115,38 @@ def check_limits(root: Path, rep: Report) -> None:
 #: 新增模板副本不该让检查失败。
 
 
+def _preamble_sha(d: Path) -> str:
+    """一个 preamble/ 目录的内容摘要：文件名 + 每个文件 sha256 的稳定拼接。"""
+    files = sorted(p for p in d.iterdir() if p.is_file())
+    raw = "|".join(f"{p.name}:{sha(p)}" for p in files)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def check_sty(root: Path, rep: Report) -> None:
-    """只比笔记仓库与 Template 下的家族样式；outputs 里的历史副本不算。"""
+    """只比笔记仓库与 Template 下的家族样式组件；outputs 里的历史副本不算。"""
     groups: dict[str, list[str]] = {}
-    cands = list((root / "LaTeX_Notes").glob("*/structure.sty")) + \
-            list((root / "Template").glob("*/structure.sty"))
-    for p in cands:
-        rel = p.relative_to(root).as_posix()
+    cands = list((root / "LaTeX_Notes").glob("*/preamble")) + \
+            list((root / "Template").glob("*/preamble"))
+    for d in cands:
+        if not d.is_dir():
+            continue
+        rel = d.relative_to(root).as_posix()
         if any(s in rel for s in SKIP):
             continue
-        groups.setdefault(sha(p)[:12], []).append(rel)
+        groups.setdefault(_preamble_sha(d)[:12], []).append(rel)
     total = sum(len(v) for v in groups.values())
     major_h, major_v = max(groups.items(), key=lambda kv: len(kv[1]), default=("", []))
     major = len(major_v)
 
     # 主组应当恰是：笔记集（有 Materials 的笔记）+ Template/Math-Note
-    want = {f"LaTeX_Notes/{b.name}/structure.sty" for b in books(root) if (b / "structure.sty").is_file()}
-    want.add("Template/Math-Note/structure.sty")
+    want = {f"LaTeX_Notes/{b.name}/preamble" for b in books(root) if (b / "preamble").is_dir()}
+    want.add("Template/Math-Note/preamble")
     got = set(major_v)
     extra, missing = sorted(got - want), sorted(want - got)
     ok = (extra == [] and missing == [])
     detail = "；".join(f"{h}({len(v)})" for h, v in
                        sorted(groups.items(), key=lambda kv: -len(kv[1])))
-    msg = f"共 {total} 份，最大同源组 {major} 份（{major_h[:8]}）"
+    msg = f"共 {total} 组，最大同源组 {major} 份（{major_h[:8]}）"
     if ok:
         msg += f"；主组与「笔记 {len(want) - 1} 本 + Math-Note」完全一致"
     else:
@@ -344,24 +353,26 @@ def build_fixture(root: Path) -> None:
         (b / "A_Content.md").write_text(
             "# 台账\n\n- C01/S01/N01：one；TeX `Content/C01/S01/one.tex`；"
             "Materials/C01/S01/N01\n", encoding="utf-8")
-        (b / "structure.sty").write_text("same", encoding="utf-8")
+        (b / "preamble").mkdir()
+        (b / "preamble" / "macros.tex").write_text("same", encoding="utf-8")
         subprocess.run(["git", "-C", str(b), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(b), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(b), "-c", "user.email=t@example.com",
                         "-c", "user.name=fixture", "commit", "-qm", "init"], check=True)
         notes.append(b)
     # 模板：Math-Note 与笔记同源；Beamer / Article 是分叉版
-    (root / "Template/Math-Note").mkdir(parents=True)
-    (root / "Template/Math-Note/structure.sty").write_text("same", encoding="utf-8")
+    (root / "Template/Math-Note/preamble").mkdir(parents=True)
+    (root / "Template/Math-Note/preamble/macros.tex").write_text("same", encoding="utf-8")
     for name in ("Template/Beamer", "Template/Article"):
         d = root / name
-        d.mkdir(parents=True)
-        (d / "structure.sty").write_text("fork-" + name, encoding="utf-8")
+        (d / "preamble").mkdir(parents=True)
+        (d / "preamble/macros.tex").write_text("fork-" + name, encoding="utf-8")
     # 非笔记目录：模板副本，有 Content 但没有 Materials、不是 git 仓库
     copy = root / "LaTeX_Notes/Daily_Memo"
     copy.mkdir(parents=True)
     (copy / "Content").mkdir()
-    (copy / "structure.sty").write_text("fork-article", encoding="utf-8")
+    (copy / "preamble").mkdir()
+    (copy / "preamble/macros.tex").write_text("fork-article", encoding="utf-8")
     return notes
 
 
@@ -410,10 +421,10 @@ def self_test() -> int:
         inject("MEMORY 超限", lambda r: (r / ".workbuddy/memory/MEMORY.md")
                .write_text("长" * 5000, encoding="utf-8"), "limits")
         # 主组里混进分叉版本：把某一本笔记的 style 改成与多数不一致
-        inject("笔记 sty 掉队", lambda r: (r / "LaTeX_Notes/B03/structure.sty")
+        inject("笔记 sty 掉队", lambda r: (r / "LaTeX_Notes/B03/preamble/macros.tex")
                .write_text("drifted", encoding="utf-8"), "sty")
         # 主组缺一份：Math-Note 被删，主组只剩笔记，不再覆盖 Math-Note
-        inject("Math-Note sty 缺失", lambda r: (r / "Template/Math-Note/structure.sty").unlink(),
+        inject("Math-Note sty 缺失", lambda r: shutil.rmtree(r / "Template/Math-Note/preamble"),
                "sty")
         inject("README 缺失", lambda r: (r / "LaTeX_Notes/B00/README.md").unlink(), "coverage")
         # 非笔记目录（Daily_Memo）不该进分母：把它算进去会让 1/1 变 1/2
