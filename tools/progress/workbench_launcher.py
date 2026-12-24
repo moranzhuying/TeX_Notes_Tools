@@ -21,7 +21,7 @@ DEFAULT_PORT = 7656
 
 
 def defaults():
-    return {'schema_version': 1, 'root': str(app_paths.workspace() / 'LaTeX_Notes'),
+    return {'schema_version': 1, 'root': str(app_paths.workspace() / 'Learning/LaTeXNotes'),
             'port': DEFAULT_PORT,
             'allow_open': False, 'texstudio': '', 'allow_write': False, 'write_books': [],
             'write_root': '', 'write_book_id': '', 'write_book_ids': {}}
@@ -42,7 +42,7 @@ def root_path(value, config_path=CONFIG):
     books = ro.discover(path)
     if not books or any(not any(entry.is_file() for entry in book.glob('*_Content.md')) for book in books):
         raise ValueError('root下无合法书籍入口（须有子目录内的 *_Content.md 登记文件）')
-    shelf = path / 'LaTeX_Notes' if (path / 'LaTeX_Notes').is_dir() else path
+    shelf = path / 'Learning/LaTeXNotes' if (path / 'Learning/LaTeXNotes').is_dir() else path
     for book in books:
         try:
             BookStore(shelf, book.name, request_read=True).navigation()
@@ -90,7 +90,7 @@ def write_permission(data, config_path=CONFIG):
     if len(set(data['write_books'])) != len(data['write_books']) or set(ids) != set(data['write_books']):
         raise ValueError('每本许可书必须独立绑定永久ID')
     root = root_path(data['root'], config_path)
-    shelf = root / 'LaTeX_Notes' if (root / 'LaTeX_Notes').is_dir() else root
+    shelf = root / 'Learning/LaTeXNotes' if (root / 'Learning/LaTeXNotes').is_dir() else root
     permitted = Path(data['write_root'])
     if not permitted.is_absolute() or shelf.resolve() != permitted.resolve(strict=True):
         raise ValueError('保存许可根失配，请重新明确确认')
@@ -110,7 +110,7 @@ def grant_books(data, identities, config_path=CONFIG):
     if not isinstance(identities, dict) or not identities:
         raise ValueError('许可须为非空书名到永久ID对象')
     root = root_path(data['root'], config_path)
-    shelf = root / 'LaTeX_Notes' if (root / 'LaTeX_Notes').is_dir() else root
+    shelf = root / 'Learning/LaTeXNotes' if (root / 'Learning/LaTeXNotes').is_dir() else root
     updated = data | {'allow_write': True, 'write_books': list(identities),
                       'write_root': str(shelf.resolve()), 'write_book_id': '',
                       'write_book_ids': dict(identities)}
@@ -126,7 +126,7 @@ def grant_gt(data, expected_id, config_path=CONFIG):
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError('永久ID须为规范UUID') from exc
     root = root_path(data['root'], config_path)
-    shelf = root / 'LaTeX_Notes' if (root / 'LaTeX_Notes').is_dir() else root
+    shelf = root / 'Learning/LaTeXNotes' if (root / 'Learning/LaTeXNotes').is_dir() else root
     updated = data | {'allow_write': True, 'write_books': ['General_Topology'],
                       'write_root': str(shelf.resolve()), 'write_book_id': expected_id, 'write_book_ids': {}}
     write_permission(updated, config_path)
@@ -254,7 +254,7 @@ def panel(config_path=CONFIG, no_browser=False):
                     raise ValueError('修改配置前请先选择6停止本面板服务')
                 updated = dict(data)
                 if choice == '1':
-                    updated = change_root(data, input('根目录（工作区或LaTeX_Notes目录）：').strip(), config_path)
+                    updated = change_root(data, input('根目录（工作区或Learning/LaTeXNotes目录）：').strip(), config_path)
                 elif choice == '2':
                     try:
                         updated['port'] = int(input('端口（1至65535）：').strip())

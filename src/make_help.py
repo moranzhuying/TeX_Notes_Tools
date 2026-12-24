@@ -196,7 +196,7 @@ def index_page(docs):
         '<p class="crumb">LaTeX 工具箱 · 帮助</p>',
         "<h1>使用帮助</h1>",
         '<p class="lead">每个工具一页，讲清「什么时候用、界面怎么填、文件落在哪、出问题怎么办」。'
-        "看完整篇仍解决不了，就到 <code>Tools/README.md</code> 里找对应的源码说明。</p>",
+        "看完整篇仍解决不了，就到 <code>WorkingTools/README.md</code> 里找对应的源码说明。</p>",
         img_tag("panel-main.png"),
         '<p class="cap">左侧按用途分组，右侧是当前组的工具卡片；右上角搜索框按 / 聚焦。</p>',
         "<h2>先看这几条</h2>",
@@ -223,7 +223,7 @@ def index_page(docs):
     parts.append('<h2>出问题了</h2>')
     parts.append(ul([
         "先看工具页底部的状态条与结果区，多数错误会写明原因。",
-        "面板本身崩了会写日志：便携版在 <code>Tools/logs/_panel_error.log</code>，"
+        "面板本身崩了会写日志：便携版在 <code>WorkingTools/logs/_panel_error.log</code>，"
         "安装版在 <code>%LOCALAPPDATA%\\LaTeX-Toolbox\\logs\\</code>。",
         "工具「点了没反应」多半是缺依赖：面板设置页下方会显示工具解释器与缺失的包。",
     ]))
@@ -450,7 +450,7 @@ add(
         "多个 TeXstudio 窗口冲突时，换个界面先看图、后回编辑器改。",
     ],
     steps=[
-        "确认「笔记根目录」正确（默认是工作区下的 <code>LaTeX_Notes</code>），端口一般不用改。",
+        "确认「笔记根目录」正确（默认是工作区下的 <code>Learning/LaTeXNotes</code>），端口一般不用改。",
         "只读通读：直接执行，浏览器会打开工作台。",
         "要能保存：勾「允许写入」，在「授权写入的书」里填书名（逗号分隔），再执行。",
         "关闭面板或点工具里的「停止」会关掉本面板起的服务，端口立即释放。",
@@ -511,7 +511,7 @@ add(
         ("缩写", "用于封面与页眉的短标识，必须是 ASCII。"),
         ("大纲文件", "可空。给了才生成章节骨架；格式见「大纲工具」页。"),
         ("层级", "可空，例如 <code>part,section</code>。连跳两级会提示。"),
-        ("模板目录", "可空，默认 <code>Template/Math-Note</code>。"),
+        ("模板目录", "可空，默认 <code>Learning/LaTeXTemplate/Math-Note</code>。"),
         ("只预演，不写文件", "默认开启。这是安全阀，别在看清单之前关掉它。"),
         ("骨架里建最外层导引 / 各级小结", "默认不建。导引与小结按项目约定默认注释，不占版面。"),
         ("建好后推送到远程", "需要 <code>gh</code> 或已建好的空仓库。"),
@@ -520,8 +520,8 @@ add(
 python tools/new_note/new_note.py --name General_Topology --abbreviation GT \\
     --outline 大纲.md --levels part,section""",
     data=[
-        ("新建的笔记", "工作区下的 <code>LaTeX_Notes/&lt;笔记名&gt;/</code>"),
-        ("读的模板", "<code>Template/Math-Note/</code>（可在表单里改）"),
+        ("新建的笔记", "工作区下的 <code>Learning/LaTeXNotes/&lt;笔记名&gt;/</code>"),
+        ("读的模板", "<code>Learning/LaTeXTemplate/Math-Note/</code>（可在表单里改）"),
         ("远程账户名", "<code>manager.conf</code>"),
         ("装进新仓库的 pre-commit 钩子", "<code>tools/check_sensitive/pre-commit</code>"),
     ],
@@ -533,7 +533,7 @@ python tools/new_note/new_note.py --name General_Topology --abbreviation GT \\
         ("大纲里写了 <code>\\input{...}</code>，为什么生成时被跳过？",
          "工具会判重：同一文件已在别处 import 就不再插入。若确实要插两次，先在 md 里删掉重复项。"),
         ("建完编译报错，说 structure.sty 找不到",
-         "模板目录选错了，或模板被移动。检查表单里的「模板目录」，或看 <code>Template/Math-Note/</code> 是否存在。"),
+         "模板目录选错了，或模板被移动。检查表单里的「模板目录」，或看 <code>Learning/LaTeXTemplate/Math-Note/</code> 是否存在。"),
         ("能不能不建 git 仓库，只建目录？",
          "可以手工复制模板，但会丢掉钩子安装与标题转义。建议还是走工具。"),
         ("生成的中文标题为什么带了反斜杠？",
@@ -571,7 +571,7 @@ add(
     ],
     cli_more="""python tools/outline_tool/outline_tool.py --check 大纲.md
 python tools/outline_tool/outline_tool.py --check 大纲.md --fix
-python tools/outline_tool/outline_tool.py --export LaTeX_Notes/General_Topology""",
+python tools/outline_tool/outline_tool.py --export Learning/LaTeXNotes/General_Topology""",
     data=[
         ("读出的大纲", "笔记目录下的 <code>main.tex</code> 与各级 <code>index.tex</code>"),
         ("写出的 md", "由「输出文件」决定，默认写在笔记目录"),
@@ -647,24 +647,24 @@ add(
     entry="创建与维护 → 卡片「清理编译产物」→ 选区域 → 执行",
     cli="python tools/clean_aux/clean_aux.py",
     image="tool-08.png",
-    caption="默认扫 LaTeX_Notes，列出目录 / 文件数 / 大小 / 类型；不勾「真正删除」就只是清单。",
+    caption="默认扫 Learning/LaTeXNotes，列出目录 / 文件数 / 大小 / 类型；不勾「真正删除」就只是清单。",
     when=[
         "编译产物攒了几百兆，想清一清。",
         "仓库体检提示「误跟踪了编译产物」，想知道到底有哪些。",
         "换机器前想瘦身，但不想误删笔记正文。",
     ],
     steps=[
-        "选扫描区域（整个工作区 / LaTeX_Notes / Template / Tools）。",
+        "选扫描区域（整个工作区 / Learning/LaTeXNotes / Template / WorkingTools）。",
         "先不勾「真正删除」，执行，看清单。",
         "确认清单里没有想留的东西，再勾「真正删除」执行一次。",
     ],
     fields=[
-        ("扫描区域", "默认 LaTeX_Notes；Tools 区域指工具集自身。"),
+        ("扫描区域", "默认 Learning/LaTeXNotes；WorkingTools 区域指工具集自身。"),
         ("连 PDF 一起删", "只删「与同目录某个 <code>.tex</code> 同名」的 PDF，不会碰下载的电子书。"),
         ("真正删除", "不勾只列清单。这是唯一的安全阀。"),
     ],
     cli_more="""python tools/clean_aux/clean_aux.py --dry-run
-python tools/clean_aux/clean_aux.py --area LaTeX_Notes --write""",
+python tools/clean_aux/clean_aux.py --area Learning/LaTeXNotes --write""",
     data=[
         ("删除范围", "只动扩展名在清单里的中间产物；<code>outputs/</code>、<code>SkillProjects/</code>、"
                   "<code>_logs/</code>、<code>_state/</code> 默认跳过"),
@@ -705,7 +705,7 @@ add(
         "要修就先按提示改；规范副本问题可以直接用工具 14 同步。",
     ],
     fields=[
-        ("检查区域", "整个工作区 / LaTeX_Notes / Template / Tools。"),
+        ("检查区域", "整个工作区 / Learning/LaTeXNotes / Template / WorkingTools。"),
     ],
     cli_more="python tools/repo_check/repo_check.py --area all",
     data=[
@@ -720,7 +720,7 @@ add(
          "<code>项目规范.md</code>。原件在工作区根，副本在若干仓库里。用工具 14 同步，方向恒为原件 → 副本。"),
         ("中文文件名的仓库被跳过了？",
          "旧版本有 <code>core.quotepath</code> 的坑，已修。若仍跳过，检查仓库是否是合法 git 仓库。"),
-        ("为什么 Tools 自己也列出来了？",
+        ("为什么 WorkingTools 自己也列出来了？",
          "它就是一个仓库。检查它没问题；但注意它的规范副本也可能不一致。"),
     ],
     related=["14. 项目规范副本一致性", "8. 清理编译产物", "10. 本机信息扫描"],
@@ -757,8 +757,8 @@ python tools/check_sensitive/check_sensitive.py --dir 某目录""",
     warn="扫描输出里会带命中的原文片段。若要贴给别人看，先把路径与用户名打码。",
     qa=[
         ("钩子明明装了，提交却没被拦？",
-         "钩子是靠相对路径找脚本的。工具集目录挪过位置（例如从 <code>Tools/&lt;工具&gt;/</code> 改成 "
-         "<code>Tools/tools/&lt;工具&gt;/</code>），旧钩子就找不到脚本、直接放行。重新装一次钩子即可。"),
+         "钩子是靠相对路径找脚本的。工具集目录挪过位置（例如从 <code>WorkingTools/&lt;工具&gt;/</code> 改成 "
+         "<code>WorkingTools/tools/&lt;工具&gt;/</code>），旧钩子就找不到脚本、直接放行。重新装一次钩子即可。"),
         ("中文文件名被跳过",
          "旧版本没关 <code>core.quotepath</code>，中文名被转义成八进制，拼出的路径不存在。已修；"
          "若仍出现，确认钩子与脚本是新版本。"),
@@ -818,7 +818,7 @@ python tools/sync_paths/sync_paths.py --write    # 检查并修复""",
 add(
     slug="12-commit", no=12, group="信息安全与提交",
     title="12. 提交本工具集",
-    lead="把 <code>Tools/</code> 这个仓库 add → commit → push。默认预演，看到文件清单再决定。",
+    lead="把 <code>WorkingTools/</code> 这个仓库 add → commit → push。默认预演，看到文件清单再决定。",
     entry="信息安全与提交 → 卡片「提交本工具集」→ 填说明 → 执行",
     cli="python tools/commit/commit.py",
     image="tool-12.png",
@@ -843,7 +843,7 @@ add(
 python tools/commit/commit.py 'fix: 修 xx'
 python tools/commit/commit.py --log 'feat: 加了 xx'""",
     data=[
-        ("被提交的仓库", "程序目录（<code>Tools/</code>）这个 git 仓库"),
+        ("被提交的仓库", "程序目录（<code>WorkingTools/</code>）这个 git 仓库"),
         ("CHANGELOG", "程序目录下的 <code>CHANGELOG.md</code>"),
         ("防护", "提交前自动跑一次本机信息扫描（工具 10）"),
     ],
@@ -1042,9 +1042,9 @@ add(
         ("只跑一轮", "默认开。测行为时用，长期跑要关。"),
         ("只提交不推送", "想先在本地攒着时用。注意这只影响推送，裁剪仍然只在推送成功后做。"),
     ],
-    cli_more="""python tools/watch_notes/watch_notes.py --dir LaTeX_Notes/Algebra --once
-python tools/watch_notes/watch_notes.py --dir LaTeX_Notes/Algebra --keep 20
-python tools/watch_notes/watch_notes.py --dir LaTeX_Notes/Algebra --clear-logs""",
+    cli_more="""python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --once
+python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --keep 20
+python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --clear-logs""",
     data=[
         ("状态与日志", "便携：<code>tools/watch_notes/_state</code> 与 <code>_logs</code>；"
                   "安装：<code>%LOCALAPPDATA%\\LaTeX-Toolbox\\watch_notes\\</code>"),

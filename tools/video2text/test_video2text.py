@@ -1,4 +1,4 @@
-"""离线回归：python -m unittest discover -s Tools/video2text -p 'test_*.py'。"""
+"""离线回归：python -m unittest discover -s WorkingTools/video2text -p 'test_*.py'。"""
 import contextlib
 import importlib.util
 import io

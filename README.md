@@ -6,16 +6,16 @@
 ## 快速开始
 
 ```bash
-python Tools/src/launcher.py        # 命令行总面板
-python Tools/src/panel_qt.py        # 图形总面板（Windows）
+python WorkingTools/src/launcher.py        # 命令行总面板
+python WorkingTools/src/panel_qt.py        # 图形总面板（Windows）
 ```
 
 也可以单独运行某个工具（在工具目录下或从工作区根目录用相对路径）：
 
 ```bash
-python -X utf8 Tools/tools/doc_audit/doc_audit.py
-python -X utf8 Tools/tools/terms/terms.py health
-python -X utf8 Tools/tools/build_single/build_single.py <书目录> --chapter <章目录>
+python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py
+python -X utf8 WorkingTools/tools/terms/terms.py health
+python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --chapter <章目录>
 ```
 
 ## 工具索引
@@ -53,7 +53,7 @@ python -X utf8 Tools/tools/build_single/build_single.py <书目录> --chapter <�
 ## 目录结构
 
 ```text
-Tools/
+WorkingTools/
 ├── src/                 面板与构建脚本（安装包不带这一层）
 ├── tools/               一个面板选项对应一个同名目录；app_paths.py 为共用路径解析
 ├── resources/           图标、网页面板、帮助页素材

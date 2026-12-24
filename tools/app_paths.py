@@ -4,7 +4,7 @@
 
 工具集有两种形态，同一个模块都要伺候：
 
-**便携**（整个 `Tools/` 躺在工作区里，本机就是这种）
+**便携**（整个 `WorkingTools/` 躺在工作区里，本机就是这种）
     数据留在程序目录旁，工作区由「程序目录的父级」推出，零配置。
 
 **安装**（程序装在 `Program Files` 或 `%LOCALAPPDATA%\\Programs`）
@@ -12,7 +12,7 @@
     工作区由 `config.json` 指定。
 
 判定顺序：环境变量 `LATEX_TOOLBOX_PORTABLE` → 程序目录下的 `portable.flag`
-→ 程序目录的父级是否像个工作区（有 `LaTeX_Notes` 或 `Template`）。
+→ 程序目录的父级是否像个工作区（有 `Learning/LaTeXNotes` 或 `Template`）。
 读配置不会反过来影响这个判定，避免自引用。
 
 本模块不 import 任何工具代码：18 个工具都从它取路径，它自己必须最轻。
@@ -45,7 +45,7 @@ def local_dir():
 
 
 def _looks_like_workspace(p):
-    return (p / "LaTeX_Notes").is_dir() or (p / "Template").is_dir()
+    return (p / "Learning/LaTeXNotes").is_dir() or (p / "Learning/LaTeXTemplate").is_dir()
 
 
 def portable():

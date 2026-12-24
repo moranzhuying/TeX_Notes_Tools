@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from urllib.request import urlopen
 
-TOOLS = Path(__file__).resolve().parents[3]      # <Tools>/（src 的上一层）
+TOOLS = Path(__file__).resolve().parents[3]      # <WorkingTools>/（src 的上一层）
 sys.path.insert(0, str(TOOLS / 'progress'))
 sys.path.insert(0, str(TOOLS))
 import workbench_launcher as wb

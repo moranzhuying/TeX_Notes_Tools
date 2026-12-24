@@ -26,8 +26,8 @@ python repo_check.py --area notes    # 只查笔记区：notes / template / tool
 ## 仓库从哪来
 
 - **笔记区**：`manager/manager.conf` 的 `root` 下各子目录，须自身是 git 仓库；`root` 未配置或目录不存在时这一区为空。
-- **模板区**：工作区 `Template/` 下各子目录。
-- **工具区**：工作区 `Tools/` 自身是仓库时算一个，否则按其下的子目录算。
+- **模板区**：工作区 `Learning/LaTeXTemplate/` 下各子目录。
+- **工具区**：工作区 `WorkingTools/` 自身是仓库时算一个，否则按其下的子目录算。
 
 ## 输出与退出码
 

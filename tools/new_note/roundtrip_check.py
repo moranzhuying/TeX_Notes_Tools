@@ -63,7 +63,7 @@ def _write_temp(name, text):
 def main(argv):
     verbose = "-v" in argv or "--verbose" in argv
     only = [a for a in argv if not a.startswith("-")]
-    root = _workspace() / "LaTeX_Notes"
+    root = _workspace() / "Learning/LaTeXNotes"
     if not root.is_dir():
         print(f"✗ 找不到笔记根目录：{root}")
         return 1

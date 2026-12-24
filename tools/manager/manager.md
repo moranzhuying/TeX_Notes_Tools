@@ -63,7 +63,7 @@ python manager.py --help   # 显示用法
   【工具区】D:\你的工作区\工具区
     文件夹                                分支         改动      领先/落后  远程
     ------------------------------------------------------------------------------------
-    My-Tools                           main        0       0/0  My-Tools ✓
+    My-WorkingTools                           main        0       0/0  My-WorkingTools ✓
 
   合计 12 个仓库
 ```

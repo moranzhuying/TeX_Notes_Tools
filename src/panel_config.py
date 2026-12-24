@@ -3,7 +3,7 @@
 """
 panel_config.py — 面板的持久化配置与内置帮助文本
 
-配置存在 `Tools/_panel_config.json`（打包后也在 exe 旁边），随时可删，删了回到默认。
+配置存在 `WorkingTools/_panel_config.json`（打包后也在 exe 旁边），随时可删，删了回到默认。
 放这里而不是散在 UI 代码里，是为了让「设置页」和「帮助页」都只管展示。
 """
 import json
@@ -117,10 +117,10 @@ HELP_HTML = """
 <h2>遇到问题</h2>
 <ul>
 <li>工具报错时，详情看面板底部的状态条；完整栈写在日志目录的 <code>_panel_error.log</code>
-（便携版在 <code>Tools/logs/</code>，安装版在 <code>%LOCALAPPDATA%\\LaTeX-Toolbox\\logs\\</code>）。</li>
+（便携版在 <code>WorkingTools/logs/</code>，安装版在 <code>%LOCALAPPDATA%\\LaTeX-Toolbox\\logs\\</code>）。</li>
 <li>界面显示不对（比如图标没变）：Windows 会缓存 exe 图标，删掉
 <code>%LOCALAPPDATA%\\IconCache.db</code> 再重启资源管理器即可。</li>
-<li>改了工具代码要重新打包：在 <code>Tools/</code> 下跑 <code>python src/build_exe.py</code>。</li>
+<li>改了工具代码要重新打包：在 <code>WorkingTools/</code> 下跑 <code>python src/build_exe.py</code>。</li>
 </ul>
 """
 

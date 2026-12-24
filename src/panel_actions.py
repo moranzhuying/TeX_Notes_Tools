@@ -408,8 +408,8 @@ def _build_new_note(v):
 
 
 def _build_clean_aux(v):
-    areas = {"整个工作区": "all", "LaTeX_Notes": "notes",
-             "Template": "template", "Tools": "tools"}
+    areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
+             "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
     args = ["--area", areas.get(v["area"], "all")]
     if v["with_pdf"]:
         args.append("--with-pdf")
@@ -435,8 +435,8 @@ def _build_outline(v):
 
 
 def _build_repo_check(v):
-    areas = {"整个工作区": "all", "LaTeX_Notes": "notes",
-             "Template": "template", "Tools": "tools"}
+    areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
+             "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
     return ["--area", areas.get(v["area"], "all")]
 
 
@@ -492,8 +492,8 @@ def _build_watch_notes(v):
 
 
 def _watch_repo_choices():
-    """LaTeX_Notes 下带 .git 的仓库名。"""
-    root = core.WORKSPACE / "LaTeX_Notes"
+    """Learning/LaTeXNotes 下带 .git 的仓库名。"""
+    root = core.WORKSPACE / "Learning/LaTeXNotes"
     if not root.is_dir():
         return []
     return [p.name for p in sorted(root.iterdir()) if (p / ".git").is_dir()]
@@ -660,8 +660,8 @@ def _build_git_setup(v):
 
 
 def _note_choices():
-    """LaTeX_Notes 下含 main.tex 的笔记目录名。"""
-    root = core.WORKSPACE / "LaTeX_Notes"
+    """Learning/LaTeXNotes 下含 main.tex 的笔记目录名。"""
+    root = core.WORKSPACE / "Learning/LaTeXNotes"
     if not root.is_dir():
         return []
     names = [p.name for p in sorted(root.iterdir())
@@ -709,7 +709,7 @@ SPECS = {
         "script": "progress/workbench_server.py",
         "fields": [
             {"key": "root", "label": "笔记根目录", "type": "path",
-             "default": str(Path(core.WORKSPACE) / "LaTeX_Notes")},
+             "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes")},
             {"key": "port", "label": "端口", "type": "int", "default": 7656},
             {"key": "allow_write", "label": "允许写入（否则只读）", "type": "check",
              "default": False, "danger": True},
@@ -793,7 +793,7 @@ SPECS = {
             {"key": "levels", "label": "层级", "type": "text",
              "placeholder": "可空；例如 part,section"},
             {"key": "template", "label": "模板目录", "type": "path",
-             "placeholder": "可空；默认 Template/Math-Note"},
+             "placeholder": "可空；默认 Learning/LaTeXTemplate/Math-Note"},
             {"key": "dry", "label": "只预演，不写文件", "type": "check", "default": True},
             {"key": "intro", "label": "骨架里建最外层导引", "type": "check", "default": False},
             {"key": "summary", "label": "骨架里建各级小结", "type": "check", "default": False},
@@ -870,7 +870,7 @@ SPECS = {
             {"key": "account", "label": "远程账户名", "type": "text",
              "placeholder": "如 GitHub 用户名", "show_if": ("op", "为未入库的文件夹建仓库")},
             {"key": "root", "label": "笔记根目录", "type": "path",
-             "default": str(Path(core.WORKSPACE) / "LaTeX_Notes"),
+             "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes"),
              "show_if": ("op", "设置笔记根目录")},
         ],
         "build": _build_manager,
@@ -909,8 +909,8 @@ SPECS = {
         "desc": "先看清单，确认后再勾「真正删除」跑一次。删除只针对有 .tex 源的目录。",
         "fields": [
             {"key": "area", "label": "扫描区域", "type": "choice",
-             "choices": ["整个工作区", "LaTeX_Notes", "Template", "Tools"],
-             "default": "LaTeX_Notes"},
+             "choices": ["整个工作区", "Learning/LaTeXNotes", "Learning/LaTeXTemplate", "WorkingTools"],
+             "default": "Learning/LaTeXNotes"},
             {"key": "with_pdf", "label": "连 PDF 一起删（仅同目录有同名 .tex 的）",
              "type": "check", "default": False},
             {"key": "write", "label": "真正删除（不勾只列清单）", "type": "check", "default": False,
@@ -929,7 +929,7 @@ SPECS = {
         "desc": "检查规范副本、误跟踪的编译产物、是否有未提交改动。",
         "fields": [
             {"key": "area", "label": "检查区域", "type": "choice",
-             "choices": ["整个工作区", "LaTeX_Notes", "Template", "Tools"],
+             "choices": ["整个工作区", "Learning/LaTeXNotes", "Learning/LaTeXTemplate", "WorkingTools"],
              "default": "整个工作区"},
         ],
         "build": _build_repo_check,
@@ -998,7 +998,7 @@ SPECS = {
         "desc": "把横躺的课件 PDF 转正为 16:9，不重编码。默认预演。",
         "fields": [
             {"key": "input", "label": "PDF 文件或目录", "type": "path", "required": True,
-             "default": str(core.WORKSPACE / "Exam"),
+             "default": str(core.WORKSPACE / "School/Exam"),
              "placeholder": "例如 D:/某处/课件.pdf"},
             {"key": "recursive", "label": "含子目录", "type": "check", "default": True},
             {"key": "outdir", "label": "另存目录", "type": "path",

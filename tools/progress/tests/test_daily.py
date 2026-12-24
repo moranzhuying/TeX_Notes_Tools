@@ -14,7 +14,7 @@ import threading
 from unittest.mock import patch
 
 WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'Tools/src/progress'))
+sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
 import workbench_daily as daily
 import workbench_server as srv
 import workbench_store as st
@@ -47,7 +47,7 @@ for unit in units:
 for name in files:
     p = b / name
     p.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(WS / 'LaTeX_Notes' / book['name'] / name, p)
+    shutil.copyfile(WS / 'Learning/LaTeXNotes' / book['name'] / name, p)
 (b / u['binding_provenance']['path']).write_text('| 目编号 | TeX | 资料目录 |\n| --- | --- | --- |\n' + ''.join('| '+x['display_id']+' | '+x['tex_path']+' | '+x['materials_path']+' |\n' for x in units), encoding='utf-8', newline='\n')
 store = st.BookStore(root, 'Book')
 store.init()
@@ -95,7 +95,7 @@ changes.deadline = 0
 check('删除文件检测', 'new.tex' in changes.read(json.dumps({'Book': modified['version']}))['books'][0]['deleted'])
 # A/B：原实现与新实现的搜索结果及审核读值不变。
 old_path = RUN / 'old_features.py'
-old_path.write_bytes((WS / 'Tools/src/progress/workbench_features.py').read_bytes())
+old_path.write_bytes((WS / 'WorkingTools/src/progress/workbench_features.py').read_bytes())
 spec = importlib.util.spec_from_file_location('old_features', old_path)
 old = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(old)

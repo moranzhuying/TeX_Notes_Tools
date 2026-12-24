@@ -25,8 +25,8 @@
   · `REF-checkpoint-rename.md` 与含「替代 / 并入 / 合并 / 已删 / 旧名 / 改名 / 归档」的句子豁免。
 
 用法：
-    python -X utf8 Tools/tools/doc_audit/doc_audit.py            # 全量体检
-    python -X utf8 Tools/tools/doc_audit/doc_audit.py --self-test # 先验证本脚本能抓错
+    python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py            # 全量体检
+    python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py --self-test # 先验证本脚本能抓错
 """
 from __future__ import annotations
 
@@ -75,14 +75,14 @@ def sha(p: Path) -> str:
 
 
 def books(root: Path) -> list[Path]:
-    """`LaTeX_Notes/` 下的笔记仓库。
+    """`Learning/LaTeXNotes/` 下的笔记仓库。
 
     判据是「有 Materials 或 Content」**且**「在自己仓库根上是 git 仓库」：
-    `LaTeX_Notes/` 下除十一本笔记外还放着模板的可运行副本（`Daily_Memo` 是
+    `Learning/LaTeXNotes/` 下除十一本笔记外还放着模板的可运行副本（`Daily_Memo` 是
     Math-Article-Writing-Template 的副本，有 Content 但无 Materials、无 `.git`），
     它不是笔记，算进分母会让规范 2.1 的覆盖检查永远对不上。
     """
-    notes = root / "LaTeX_Notes"
+    notes = root / "Learning/LaTeXNotes"
     out = []
     for d in sorted(notes.iterdir()):
         if not d.is_dir():
@@ -119,7 +119,7 @@ def check_limits(root: Path, rep: Report) -> None:
 
 
 # ---------- 3 structure.sty 分组 ----------
-#: `structure.sty` 全量同步只适用于「十一本数学笔记 + Template/Math-Note」共 12 份。
+#: `structure.sty` 全量同步只适用于「十一本数学笔记 + Learning/LaTeXTemplate/Math-Note」共 12 份。
 #: Beamer、Math-Article-Writing 及其副本 `Daily_Memo` 是分叉版本，不参与同步，
 #: 所以这里按「同源主组是否恰好覆盖笔记集 + Math-Note」判，不写死总份数——
 #: 新增模板副本不该让检查失败。
@@ -135,8 +135,8 @@ def _preamble_sha(d: Path) -> str:
 def check_sty(root: Path, rep: Report) -> None:
     """只比笔记仓库与 Template 下的家族样式组件；outputs 里的历史副本不算。"""
     groups: dict[str, list[str]] = {}
-    cands = list((root / "LaTeX_Notes").glob("*/preamble")) + \
-            list((root / "Template").glob("*/preamble"))
+    cands = list((root / "Learning/LaTeXNotes").glob("*/preamble")) + \
+            list((root / "Learning/LaTeXTemplate").glob("*/preamble"))
     for d in cands:
         if not d.is_dir():
             continue
@@ -148,9 +148,9 @@ def check_sty(root: Path, rep: Report) -> None:
     major_h, major_v = max(groups.items(), key=lambda kv: len(kv[1]), default=("", []))
     major = len(major_v)
 
-    # 主组应当恰是：笔记集（有 Materials 的笔记）+ Template/Math-Note
-    want = {f"LaTeX_Notes/{b.name}/preamble" for b in books(root) if (b / "preamble").is_dir()}
-    want.add("Template/Math-Note/preamble")
+    # 主组应当恰是：笔记集（有 Materials 的笔记）+ Learning/LaTeXTemplate/Math-Note
+    want = {f"Learning/LaTeXNotes/{b.name}/preamble" for b in books(root) if (b / "preamble").is_dir()}
+    want.add("Learning/LaTeXTemplate/Math-Note/preamble")
     got = set(major_v)
     extra, missing = sorted(got - want), sorted(want - got)
     ok = (extra == [] and missing == [])
@@ -222,13 +222,13 @@ def check_catalog(root: Path, rep: Report) -> None:
 
 # ---------- 6 悬空引用 ----------
 REF_PAT = re.compile(r"`((?:checkpoint-|REF-)[^`\s]+?\.md)`")
-REL_PAT = re.compile(r"`((?:\.workbuddy|LaTeX_Notes|Tools|outputs)/[^`\s]+?\.(?:md|py))`")
+REL_PAT = re.compile(r"`((?:\.workbuddy|Learning|School|Work|WorkingTools|outputs)/[^`\s]+?\.(?:md|py))`")
 
 
 def scope_files(root: Path) -> list[Path]:
     pats = ["项目规范.md", "AGENTS.md", ".workbuddy/*.md", ".workbuddy/refs/*.md",
-            "LaTeX_Notes/*/README.md", "LaTeX_Notes/*/CHANGELOG.md",
-            "LaTeX_Notes/*/Source.md", "LaTeX_Notes/*/GLOSSARY.md", "LaTeX_Notes/*/*_Content.md"]
+            "Learning/LaTeXNotes/*/README.md", "Learning/LaTeXNotes/*/CHANGELOG.md",
+            "Learning/LaTeXNotes/*/Source.md", "Learning/LaTeXNotes/*/GLOSSARY.md", "Learning/LaTeXNotes/*/*_Content.md"]
     out: list[Path] = []
     for pat in pats:
         out += [p for p in root.glob(pat) if p.is_file()]
@@ -270,7 +270,7 @@ def resolve(root: Path, name: str, renames: dict[str, str] | None = None) -> boo
 
 
 def is_placeholder(name: str) -> bool:
-    """`LaTeX_Notes/<Book>/GLOSSARY.md`、`{a,b}.py`、`YYYY-MM-DD.md` 这类是写法示例。
+    """`Learning/LaTeXNotes/<Book>/GLOSSARY.md`、`{a,b}.py`、`YYYY-MM-DD.md` 这类是写法示例。
 
     只按**路径本身**判，不看整行：一行里同时出现 `<Book>` 占位符和一个真实脚本路径时，
     脚本路径仍要检查——否则 `cmd --book <Book> ... .workbuddy/tools/已删脚本.py`
@@ -337,7 +337,7 @@ def check_lag(root: Path, rep: Report) -> None:
 def check_record_fields(root: Path, rep: Report) -> None:
     pat_pending = re.compile(r"^- 待核对问题：\s*(.*)$", re.M)
     pat_proof = re.compile(r"^- 证明位置与待补事项：\s*(.*)$", re.M)
-    records = sorted((root / "LaTeX_Notes").glob("*/Materials/**/record.md"))
+    records = sorted((root / "Learning/LaTeXNotes").glob("*/Materials/**/record.md"))
     bad = []
     for p in records:
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -400,7 +400,7 @@ def check_readme_order(root: Path, rep: Report) -> None:
         got = [h for h in hs if h in BOOK_README_SECTIONS]
         if got != BOOK_README_SECTIONS:
             bad.append(f"{b.name}/README.md 节序 {got}")
-    exam = root / "Exam"
+    exam = root / "School/Exam"
     if exam.is_dir():
         for d in sorted(exam.iterdir()):
             r = d / "README.md"
@@ -412,7 +412,7 @@ def check_readme_order(root: Path, rep: Report) -> None:
             n += 1
             got = [h for h in hs if h in EXAM_README_SECTIONS]
             if got != EXAM_README_SECTIONS:
-                bad.append(f"Exam/{d.name}/README.md 节序 {got}")
+                bad.append(f"School/Exam/{d.name}/README.md 节序 {got}")
     rep.add("PASS" if not bad else "FAIL", "readme_order",
             f"扫描 {n} 份 README，节序违规 {len(bad)}"
             + ("" if not bad else "：" + "；".join(bad[:3])))
@@ -437,7 +437,7 @@ def build_fixture(root: Path) -> None:
     # 十一本笔记（有 Materials、有 .git），各一份同源 structure.sty
     notes = []
     for i in range(10):
-        b = root / f"LaTeX_Notes/B{i:02d}"
+        b = root / f"Learning/LaTeXNotes/B{i:02d}"
         (b / "Materials/C01/S01/N01").mkdir(parents=True)
         (b / "Content/C01/S01").mkdir(parents=True)
         (b / "Content/C01/S01/one.tex").write_text("x", encoding="utf-8")
@@ -460,14 +460,14 @@ def build_fixture(root: Path) -> None:
                         "-c", "user.name=fixture", "commit", "-qm", "init"], check=True)
         notes.append(b)
     # 模板：Math-Note 与笔记同源；Beamer / Article 是分叉版
-    (root / "Template/Math-Note/preamble").mkdir(parents=True)
-    (root / "Template/Math-Note/preamble/macros.tex").write_text("same", encoding="utf-8")
-    for name in ("Template/Beamer", "Template/Article"):
+    (root / "Learning/LaTeXTemplate/Math-Note/preamble").mkdir(parents=True)
+    (root / "Learning/LaTeXTemplate/Math-Note/preamble/macros.tex").write_text("same", encoding="utf-8")
+    for name in ("Learning/LaTeXTemplate/Beamer", "Learning/LaTeXTemplate/Article"):
         d = root / name
         (d / "preamble").mkdir(parents=True)
         (d / "preamble/macros.tex").write_text("fork-" + name, encoding="utf-8")
     # 非笔记目录：模板副本，有 Content 但没有 Materials、不是 git 仓库
-    copy = root / "LaTeX_Notes/Daily_Memo"
+    copy = root / "Learning/LaTeXNotes/Daily_Memo"
     copy.mkdir(parents=True)
     (copy / "Content").mkdir()
     (copy / "preamble").mkdir()
@@ -478,7 +478,7 @@ def build_fixture(root: Path) -> None:
         "# 检查点：fixture\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：fixture\n\n"
         + "\n\n".join(f"## {h}\n\nx" for h in CHECKPOINT_SECTIONS) + "\n",
         encoding="utf-8")
-    ex = root / "Exam/Course"
+    ex = root / "School/Exam/Course"
     ex.mkdir(parents=True)
     (ex / "README.md").write_text(
         "# Course\n\n## 考试信息\nx\n\n## 材料\nx\n\n## 文件结构\nx\n\n## 关联\nx\n",
@@ -534,29 +534,29 @@ def self_test() -> int:
         inject("MEMORY 超限", lambda r: (r / ".workbuddy/memory/MEMORY.md")
                .write_text("长" * 5000, encoding="utf-8"), "limits")
         # 主组里混进分叉版本：把某一本笔记的 style 改成与多数不一致
-        inject("笔记 sty 掉队", lambda r: (r / "LaTeX_Notes/B03/preamble/macros.tex")
+        inject("笔记 sty 掉队", lambda r: (r / "Learning/LaTeXNotes/B03/preamble/macros.tex")
                .write_text("drifted", encoding="utf-8"), "sty")
         # 主组缺一份：Math-Note 被删，主组只剩笔记，不再覆盖 Math-Note
-        inject("Math-Note sty 缺失", lambda r: shutil.rmtree(r / "Template/Math-Note/preamble"),
+        inject("Math-Note sty 缺失", lambda r: shutil.rmtree(r / "Learning/LaTeXTemplate/Math-Note/preamble"),
                "sty")
-        inject("README 缺失", lambda r: (r / "LaTeX_Notes/B00/README.md").unlink(), "coverage")
+        inject("README 缺失", lambda r: (r / "Learning/LaTeXNotes/B00/README.md").unlink(), "coverage")
         # 非笔记目录（Daily_Memo）不该进分母：把它算进去会让 1/1 变 1/2
-        inject("非笔记目录被误算", lambda r: (r / "LaTeX_Notes/Daily_Memo/.git").mkdir(),
+        inject("非笔记目录被误算", lambda r: (r / "Learning/LaTeXNotes/Daily_Memo/.git").mkdir(),
                "coverage")
-        inject("清单路径失效", lambda r: (r / "LaTeX_Notes/B00/A_Content.md")
+        inject("清单路径失效", lambda r: (r / "Learning/LaTeXNotes/B00/A_Content.md")
                .write_text("# 台账\n\n- C01/S01/N01：x；TeX `Content/none.tex`；Materials/C01/S01/N01\n",
                            encoding="utf-8"), "catalog")
-        inject("悬空检查点引用", lambda r: (r / "LaTeX_Notes/B00/README.md")
+        inject("悬空检查点引用", lambda r: (r / "Learning/LaTeXNotes/B00/README.md")
                .write_text("# README\n\n见 `checkpoint-not-exist.md`。\n", encoding="utf-8"), "dangling")
-        inject("新增未入库的正文", lambda r: (r / "LaTeX_Notes/B00/Content/C01/S01/two.tex")
+        inject("新增未入库的正文", lambda r: (r / "Learning/LaTeXNotes/B00/Content/C01/S01/two.tex")
                .write_text("y", encoding="utf-8"), "catalog")
-        inject("record 状态词表越界", lambda r: (r / "LaTeX_Notes/B00/Materials/C01/S01/N01/record.md")
+        inject("record 状态词表越界", lambda r: (r / "Learning/LaTeXNotes/B00/Materials/C01/S01/N01/record.md")
                .write_text("- TeX：Content/C01/S01/one.tex\n- 证明位置与待补事项：未检查\n"
                            "- 待核对问题：未检查中\n", encoding="utf-8"), "record_fields")
         inject("检查点节数不全", lambda r: (r / ".workbuddy/checkpoints/checkpoint-bad.md")
                .write_text("# 检查点：bad\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：x\n\n## 目标\n\nx\n",
                            encoding="utf-8"), "checkpoints")
-        inject("README 节序错", lambda r: (r / "Exam/Course/README.md")
+        inject("README 节序错", lambda r: (r / "School/Exam/Course/README.md")
                .write_text("# Course\n\n## 考试信息\nx\n\n## 文件结构\nx\n\n## 材料\nx\n\n## 关联\nx\n",
                            encoding="utf-8"), "readme_order")
 

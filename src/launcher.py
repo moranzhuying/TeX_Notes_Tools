@@ -3,7 +3,7 @@
 """
 launcher.py — 工具集总面板
 
-Tools 下每个工具各占一个子目录，本脚本是它们的统一入口：
+WorkingTools 下每个工具各占一个子目录，本脚本是它们的统一入口：
 
 | 目录        | 工具                                                       |
 |-------------|------------------------------------------------------------|
@@ -51,8 +51,8 @@ if getattr(sys, "frozen", False):
     if not SCRIPT_ROOT.is_dir():      # 老布局：脚本与 exe 同目录
         SCRIPT_ROOT = TOOLS_ROOT
 else:
-    SCRIPT_ROOT = _HERE.parent / "tools"   # Tools/tools
-    TOOLS_ROOT = _HERE.parent              # Tools
+    SCRIPT_ROOT = _HERE.parent / "tools"   # WorkingTools/tools
+    TOOLS_ROOT = _HERE.parent              # WorkingTools
 WORKSPACE = TOOLS_ROOT.parent
 
 # (序号, 标题, 相对脚本路径, 运行方式, 分组)

@@ -4,8 +4,8 @@
 `health.py` 为统一体检）；本目录只放入口，判定逻辑不复制。
 
 ```
-python -X utf8 Tools/tools/terms/terms.py          # 交互面板
-python -X utf8 Tools/tools/terms/terms.py list     # 列五项
+python -X utf8 WorkingTools/tools/terms/terms.py          # 交互面板
+python -X utf8 WorkingTools/tools/terms/terms.py list     # 列五项
 ```
 
 ## 五项
@@ -21,14 +21,14 @@ python -X utf8 Tools/tools/terms/terms.py list     # 列五项
 命令行参数**原样转发**，写什么以 `.workbuddy/tools/terms/` 那份脚本为准（含 `--write`）：
 
 ```
-python -X utf8 Tools/tools/terms/terms.py check  --book General_Topology
-python -X utf8 Tools/tools/terms/terms.py map
-python -X utf8 Tools/tools/terms/terms.py lint
-python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file LaTeX_Notes/General_Topology/Materials/Cxx/Sxx/Nxx/record.md
-python -X utf8 Tools/tools/terms/terms.py health
+python -X utf8 WorkingTools/tools/terms/terms.py check  --book General_Topology
+python -X utf8 WorkingTools/tools/terms/terms.py map
+python -X utf8 WorkingTools/tools/terms/terms.py lint
+python -X utf8 WorkingTools/tools/terms/terms.py absorb --book General_Topology --file Learning/LaTeXNotes/General_Topology/Materials/Cxx/Sxx/Nxx/record.md
+python -X utf8 WorkingTools/tools/terms/terms.py health
 ```
 
-子进程的工作目录固定为工作区根，所以 `--file` 按工作区相对路径写（如 `LaTeX_Notes/<书>/Materials/Cxx/Sxx/Nxx/record.md`）。
+子进程的工作目录固定为工作区根，所以 `--file` 按工作区相对路径写（如 `Learning/LaTeXNotes/<书>/Materials/Cxx/Sxx/Nxx/record.md`）。
 判据、表结构、状态模型与已知限制见 `.workbuddy/tools/terms/README.md`。
 
 ## 面板里的位置

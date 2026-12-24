@@ -9,11 +9,11 @@ CHANGELOG。它管两件事：把失效引用修到能解析，把不合规的�
 ## 用法
 
 ```
-python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py                  # 只检查
-python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --fix            # 检查并修复
-python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --watch --fix    # 常驻，改动即处理
-python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --menu           # 交互菜单
-python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --self-test      # 自检
+python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py                  # 只检查
+python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --fix            # 检查并修复
+python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --watch --fix    # 常驻，改动即处理
+python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --menu           # 交互菜单
+python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --self-test      # 自检
 ```
 
 面板选项 19 进入菜单，三档：只检查、检查并修复、常驻监听。常驻模式每 `--interval` 秒
@@ -46,7 +46,7 @@ python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --self-test      # 自检
 
 ## 判据细节
 
-- 只查带扩展名的具体文件与已知根前缀（`.workbuddy/`、`Tools/`、`outputs/` 等）的目录引用；
+- 只查带扩展名的具体文件与已知根前缀（`.workbuddy/`、`WorkingTools/`、`outputs/` 等）的目录引用；
   `Summary/` 这类结构说明不算引用。
 - 相对路径按文件自身所在目录逐级上溯解析，再按工作区根解析，最后用同名文件后缀匹配兜底，
   避免把 `refs/REF-*.md` 这种相对 `MEMORY.md` 的写法误判。
@@ -55,6 +55,6 @@ python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --self-test      # 自检
 
 ## 与其他工具的顺序
 
-改完 `项目规范.md` 要跑 `python -X utf8 Tools/tools/spec_sync/spec_sync.py --write` 同步
+改完 `项目规范.md` 要跑 `python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py --write` 同步
 `.workbuddy/refs/REF-spec.md`，否则 `doc_audit` 的 `spec_copy` 一项会报分歧。收工前的体检仍是
 `doc_audit.py`，它判通过才发布。

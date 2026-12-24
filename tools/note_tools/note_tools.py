@@ -69,14 +69,14 @@ def read_conf(path):
 
 
 def notes_root():
-    """笔记根目录：优先取 manager.conf 的 root，其次用工作区下的 LaTeX_Notes。"""
+    """笔记根目录：优先取 manager.conf 的 root，其次用工作区下的 Learning/LaTeXNotes。"""
     cfg = read_conf(MANAGER_CONF)
     root = cfg.get("root", "")
     if root:
         p = Path(os.path.expandvars(root))
         if p.is_dir():
             return p
-    guess = WORKSPACE / "LaTeX_Notes"
+    guess = WORKSPACE / "Learning/LaTeXNotes"
     return guess if guess.is_dir() else None
 
 
@@ -209,7 +209,7 @@ def action_intro_summary(note, scope=None, assume_yes=False):
     print("=" * 62)
     if new_note is None:
         print(f"  ✗ 无法导入 new_note.py：{_NEW_NOTE_IMPORT_ERROR}")
-        print("    请检查 Tools/new_note/ 是否存在且无语法错误。")
+        print("    请检查 WorkingTools/new_note/ 是否存在且无语法错误。")
         return
 
     if scope is None:
@@ -300,7 +300,7 @@ def main():
     print("  笔记工具")
     print("=" * 62)
     if not root:
-        print("  ✗ 未找到笔记根目录（请在 manager 里设置，或确认 LaTeX_Notes 存在）")
+        print("  ✗ 未找到笔记根目录（请在 manager 里设置，或确认 Learning/LaTeXNotes 存在）")
         return 1
 
     note = pick_note(root, cli.note)

@@ -8,7 +8,7 @@ import threading
 
 from playwright.sync_api import sync_playwright
 WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'Tools/src/progress'))
+sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
 import workbench_server as srv
 import workbench_readonly as ro
 
@@ -16,7 +16,7 @@ out = Path(tempfile.mkdtemp(prefix='workbench_daily_browser_', dir=WS / 'outputs
 def hashes():
     return {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for b in ro.discover(WS) for p in b.rglob('*') if p.is_file() and '.git' not in p.parts and p.suffix in {'.tex','.md','.json','.pdf'}}
 before = hashes()
-server = srv.Server(WS / 'LaTeX_Notes', 0)
+server = srv.Server(WS / 'Learning/LaTeXNotes', 0)
 t = threading.Thread(target=server.serve_forever, daemon=True)
 t.start()
 result = {'errors':[], 'checks':[]}

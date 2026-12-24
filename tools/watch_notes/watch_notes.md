@@ -6,8 +6,8 @@
 
 ```bash
 python watch_notes.py                        # 交互面板：选仓库、设间隔后启动
-python watch_notes.py --list                 # 只列 LaTeX_Notes 下的仓库
-python watch_notes.py --dir Algebra          # 直接监测（相对 LaTeX_Notes）
+python watch_notes.py --list                 # 只列 Learning/LaTeXNotes 下的仓库
+python watch_notes.py --dir Algebra          # 直接监测（相对 Learning/LaTeXNotes）
 python watch_notes.py --dir Algebra --once   # 只跑一轮后退出
 python watch_notes.py --dir Algebra --fresh  # 丢弃上次状态，重新开始
 python watch_notes.py --dir Algebra --keep 5 # 历史只留最新 5 条
@@ -51,7 +51,7 @@ python watch_notes.py --dir "D:/某处/仓库"    # 也可给绝对路径
 
 ## 面板
 
-不带参数运行，面板列出 `LaTeX_Notes` 下的 git 仓库，填序号选一个，再设检测间隔、裁剪间隔、保留条数，并选择是否从头开始，随后进入监测循环（Ctrl+C 停止）。总面板选项 16 以无参数方式运行本工具，即直接进这个面板。
+不带参数运行，面板列出 `Learning/LaTeXNotes` 下的 git 仓库，填序号选一个，再设检测间隔、裁剪间隔、保留条数，并选择是否从头开始，随后进入监测循环（Ctrl+C 停止）。总面板选项 16 以无参数方式运行本工具，即直接进这个面板。
 
 ## 约束
 

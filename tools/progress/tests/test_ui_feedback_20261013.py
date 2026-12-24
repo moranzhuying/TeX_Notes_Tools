@@ -20,10 +20,10 @@ def get(path):
 
 
 def hashes():
-    roots = [WS / 'LaTeX_Notes']
+    roots = [WS / 'Learning/LaTeXNotes']
     files = [p for root in roots for p in root.rglob('*') if p.is_file() and '.git' not in p.parts]
-    files += list((WS / 'LaTeX_Notes').glob('*/.git/index'))
-    files += [p for p in (WS / 'Tools/src/progress').glob('progress_*') if p.is_file()]
+    files += list((WS / 'Learning/LaTeXNotes').glob('*/.git/index'))
+    files += [p for p in (WS / 'WorkingTools/src/progress').glob('progress_*') if p.is_file()]
     return {str(p.relative_to(WS)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 
 

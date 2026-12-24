@@ -35,7 +35,7 @@ from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app
 WORKSPACE = _workspace()                         # 工作区根
 MANAGER_CONF = app_paths.conf_file("manager", "manager.conf")
 
-AREAS = {"notes": "LaTeX_Notes", "template": "Template", "tools": "Tools"}
+AREAS = {"notes": "Learning/LaTeXNotes", "template": "Learning/LaTeXTemplate", "tools": "WorkingTools"}
 
 # 不该进版本控制的编译产物（与 clean_aux.AUX_EXT 保持同一份清单）
 AUX_PAT = (r".*\.(aux|log|out|toc|lof|lot|fls|fdb_latexmk|synctex|synctex\.gz|xdv|listing"

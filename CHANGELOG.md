@@ -65,12 +65,12 @@
 
 ### 2026-11-12 更新概览
 
-对 Tools 下全部工具做一轮缺陷排查（数据安全 / 功能失效 / 编码容错）；随后连续三步收口：查干净**打包后才出现**的问题、把源码收进 `src/`、按桌面应用的惯例拆成「程序 / 数据 / 工作区」三分并改用 onedir 打包。之后补了图文帮助，并给界面字号做了高 DPI 适配。依次见「缺陷修复」「第四轮」「结构调整」「应用化改造」「图文帮助」「高 DPI 适配」。
+对 WorkingTools 下全部工具做一轮缺陷排查（数据安全 / 功能失效 / 编码容错）；随后连续三步收口：查干净**打包后才出现**的问题、把源码收进 `src/`、按桌面应用的惯例拆成「程序 / 数据 / 工作区」三分并改用 onedir 打包。之后补了图文帮助，并给界面字号做了高 DPI 适配。依次见「缺陷修复」「第四轮」「结构调整」「应用化改造」「图文帮助」「高 DPI 适配」。
 
 #### 缺陷修复
 
 * **`clean_aux`：删除范围收窄**
-    * 原来只按扩展名在整工作区匹配，实测会把 `outputs/` 的转录日志、`Tools/watch_notes/_logs/` 的运行日志一并删除。改为只认「LaTeX 上下文」：产物所在目录必须有 `.tex` 源文件。
+    * 原来只按扩展名在整工作区匹配，实测会把 `outputs/` 的转录日志、`WorkingTools/watch_notes/_logs/` 的运行日志一并删除。改为只认「LaTeX 上下文」：产物所在目录必须有 `.tex` 源文件。
     * `--with-pdf` 原来删全部 PDF（本工作区 2189 个，含扫描书籍与参考资料）。改为只删与同目录某个 `.tex` 同名的 PDF。
     * 默认跳过 `outputs/`、`SkillProjects/`、`_logs/`、`_state/`。
 * **`symbols`：模板备份与跨行定义**
@@ -82,8 +82,8 @@
     * 笔记名与大纲中译名写入 `\title` / `\part` / 章节命令前做 LaTeX 转义，`_`、`&`、`%` 等不再导致编译失败。
     * `notes_root()` 找不到根目录时明确报错，不再因 `target=None` 崩栈；`root` 支持 `~` 展开。
 * **`commit`：钩子与 CHANGELOG 路径**
-    * `--check` 移到 `chdir` 之前执行。原先会切到 `Tools/commit/`，钩子触发时扫的是本工具集仓库的暂存区，防泄露机制实际失效。
-    * `--log` 改为写 `Tools/CHANGELOG.md`（原先找 `Tools/commit/CHANGELOG.md`，该文件不存在）；找不到目标节时提示当前格式。
+    * `--check` 移到 `chdir` 之前执行。原先会切到 `WorkingTools/commit/`，钩子触发时扫的是本工具集仓库的暂存区，防泄露机制实际失效。
+    * `--log` 改为写 `WorkingTools/CHANGELOG.md`（原先找 `WorkingTools/commit/CHANGELOG.md`，该文件不存在）；找不到目标节时提示当前格式。
 * **`manager`：只推送与配置容错**
     * 「只推送」不再按工作区是否干净过滤，工作区干净但本地有未推送提交的仓库也能重推。
     * `manager.conf` 读取支持 UTF-8 BOM 与 GBK 回退，键名剥 BOM。
@@ -208,7 +208,7 @@
     * `launch()` 与 `panel_actions` 的 `QProcess` 都换成这份环境（`setProcessEnvironment`）。
     * 副作用是启动变快：onefile 每次运行解包 **93 MB**，原先**每点一次工具就解一次**，现在点工具不再解包。
 * **`panel_config` / `launcher`：配置写进解包临时目录**
-    * 两者都用 `__file__` 定位 `Tools/`。打包后 `__file__` 指向 `_MEIPASS`，配置被写进临时目录、进程退出即删 —— 表现为「设置每次重启都归零」，而 `panel_config` 的注释早就写着「打包后也在 exe 旁边」，实现没做。
+    * 两者都用 `__file__` 定位 `WorkingTools/`。打包后 `__file__` 指向 `_MEIPASS`，配置被写进临时目录、进程退出即删 —— 表现为「设置每次重启都归零」，而 `panel_config` 的注释早就写着「打包后也在 exe 旁边」，实现没做。
     * 改为 frozen 时用 `sys.executable` 的目录。
 * **`panel_qt`：崩溃日志同样落进 `_MEIPASS`**
     * `_panel_error.log` 与 `_panel_config.json` 同因，崩溃痕迹随进程消失，等于没记。抽出 `error_log_path()`，frozen 下落 exe 旁边。
@@ -223,55 +223,55 @@
 
 #### 结构调整：源码收进 `src/`
 
-`Tools/` 根只留 `LaTeX-Toolbox.exe`、`README.md`、`CHANGELOG.md`、`_panel_config.json` 与 `src/`；全部源码（面板 + 16 个工具 + 两个非面板工具）下沉一层。exe 仍从磁盘读脚本，所以这只是收纳，不是把脚本打进包。
+`WorkingTools/` 根只留 `LaTeX-Toolbox.exe`、`README.md`、`CHANGELOG.md`、`_panel_config.json` 与 `src/`；全部源码（面板 + 16 个工具 + 两个非面板工具）下沉一层。exe 仍从磁盘读脚本，所以这只是收纳，不是把脚本打进包。
 
 * **`panel_core`：拆开「工具根」与「脚本根」**
-    * `TOOLS_ROOT` = `Tools/`（exe 所在，也是工作区的直接子目录）；新增 `SRC_ROOT` = 脚本所在（`Tools/src/`）。打包时取 exe 旁的 `src/`，**目录不存在则回退 `TOOLS_ROOT`**，旧的「脚本与 exe 同目录」布局照样能跑。
+    * `TOOLS_ROOT` = `WorkingTools/`（exe 所在，也是工作区的直接子目录）；新增 `SRC_ROOT` = 脚本所在（`WorkingTools/src/`）。打包时取 exe 旁的 `src/`，**目录不存在则回退 `TOOLS_ROOT`**，旧的「脚本与 exe 同目录」布局照样能跑。
     * `describe_tools()` 的 `exists` 检查与 `launch()` 的脚本定位都改用 `SRC_ROOT`；`panel_actions` 的表单执行同样改。
     * `launcher.py` 一并拆出 `SCRIPT_ROOT`，`WORKSPACE` 仍由 `TOOLS_ROOT` 推导。
 * **12 个工具：工作区上溯多一层**
     * `clean_aux` / `spec_sync` 从 `parent×3` 改成 `parent×4`；`new_note` / `note_tools` / `outline_tool` / `repo_check` / `sync_paths` / `show_memory` / `watch_notes` / `manager` 的 `WORKSPACE` 各加一层。
-    * `manager` 另需一个 `TOOLS_ROOT`：它遍历工作区时要把「工具区」认出来并排除，若沿用 `TOOLS_DIR`（现在指向 `src/`）就永远匹配不上，`Tools/` 会被当成一个笔记仓库。
+    * `manager` 另需一个 `TOOLS_ROOT`：它遍历工作区时要把「工具区」认出来并排除，若沿用 `TOOLS_DIR`（现在指向 `src/`）就永远匹配不上，`WorkingTools/` 会被当成一个笔记仓库。
     * `TOOLS_DIR`（各工具目录的父级）语义恰好吃到 `src/`，所以 `TOOLS_DIR / "manager" / "manager.conf"`、`sys.path.insert(TOOLS_DIR / "new_note")` 这类引用不用动。
     * `symbols` 找「父目录下有多个笔记」的兜底、`video2text` 打印的工作区各加一层。
 * **`progress`：默认配置与测试**
-    * 默认 `root` 由 `../../LaTeX_Notes` 改为 `../../../LaTeX_Notes`（相对配置文件目录）。
-    * `tests/` 里 `parents[3]`（工作区）改 `parents[4]`、`'Tools/progress'` 改 `'Tools/src/progress'`；`test_workbench_launcher` 的 `TOOLS`（Tools 根）改 `parents[3]`，`test_clean_save_acceptance` 与 `texstudio_ipc_routes` 的 `WORKSPACE`/`WS` 各多上溯一级。
+    * 默认 `root` 由 `../../Learning/LaTeXNotes` 改为 `../../../Learning/LaTeXNotes`（相对配置文件目录）。
+    * `tests/` 里 `parents[3]`（工作区）改 `parents[4]`、`'WorkingTools/progress'` 改 `'WorkingTools/src/progress'`；`test_workbench_launcher` 的 `TOOLS`（WorkingTools 根）改 `parents[3]`，`test_clean_save_acceptance` 与 `texstudio_ipc_routes` 的 `WORKSPACE`/`WS` 各多上溯一级。
 * **打包与启动脚本**
-    * `build_exe.py` 的入口改为 `src/panel_qt.py`，加 `--paths src`（`panel_core` 是「先改 `sys.path` 再 import launcher」，静态分析看不到），`--icon` / `--add-data` 指向 `src/tools.ico`；`--distpath` 仍是 `Tools/`，产物不变。
-    * `run_panel.bat` 随源码进 `src/`，`ROOT=%~dp0..` 指回 `Tools/` 找 exe；文件保持 CRLF。
-    * `panel_config.py` 源码运行时用 `parents[1]` 定位 `Tools/`，配置仍落在 exe 旁而不是 `src/` 里。
+    * `build_exe.py` 的入口改为 `src/panel_qt.py`，加 `--paths src`（`panel_core` 是「先改 `sys.path` 再 import launcher」，静态分析看不到），`--icon` / `--add-data` 指向 `src/tools.ico`；`--distpath` 仍是 `WorkingTools/`，产物不变。
+    * `run_panel.bat` 随源码进 `src/`，`ROOT=%~dp0..` 指回 `WorkingTools/` 找 exe；文件保持 CRLF。
+    * `panel_config.py` 源码运行时用 `parents[1]` 定位 `WorkingTools/`，配置仍落在 exe 旁而不是 `src/` 里。
 * **忽略规则与钩子（不做就会出事的两处）**
     * `.gitignore` 里带目录前缀的规则全部加 `src/` —— `progress/workbench_local.json`、`video2text/_data/`、`watch_notes/_state/` 这类规则按仓库根匹配，不跟着目录走；漏改会让本机配置和 1.5 GB 模型进入版本控制。
     * `sync_paths` 的忽略规则由单文件 `sync_paths.py` 改成整目录 `src/sync_paths/`：只忽略 `.py` 会漏掉同目录的 `.md`，一次 `git add -A` 就把它带进索引（本次结构调整时确实带进去过一次，已撤出）。
     * `.gitattributes` 的 `check_sensitive/pre-commit text eol=lf` 同样要加前缀，否则钩子被 CRLF 化、`sh` 报 `\r` 语法错。
-    * `pre-commit` 模板的查找列表补 `Tools/src/*/check_sensitive.py`（保留旧的 `Tools/*/…` 兼容旧布局）。**已装钩子的 12 个仓库必须同步更新**：旧模板只认 `../../Tools/*/check_sensitive.py`，脚本沉到 `src/` 后一个都匹配不到，钩子会静默放行、防泄露形同虚设。已按「与旧模板逐字节相同才覆盖」的判据全量更新，并在 `LaTeX_Notes/Algebra` 实跑确认能定位到脚本。
+    * `pre-commit` 模板的查找列表补 `WorkingTools/src/*/check_sensitive.py`（保留旧的 `WorkingTools/*/…` 兼容旧布局）。**已装钩子的 12 个仓库必须同步更新**：旧模板只认 `../../WorkingTools/*/check_sensitive.py`，脚本沉到 `src/` 后一个都匹配不到，钩子会静默放行、防泄露形同虚设。已按「与旧模板逐字节相同才覆盖」的判据全量更新，并在 `Learning/LaTeXNotes/Algebra` 实跑确认能定位到脚本。
 * **文档**
-    * README 的目录树重写（补上选项 16 `watch_notes`），散落的 `Tools/xxx` 路径统一补 `src/`；「exe 必须与脚本同目录」改为「exe 在 `Tools/` 根、脚本在 `src/`，只拷 exe 跑不起来」。
+    * README 的目录树重写（补上选项 16 `watch_notes`），散落的 `WorkingTools/xxx` 路径统一补 `src/`；「exe 必须与脚本同目录」改为「exe 在 `WorkingTools/` 根、脚本在 `src/`，只拷 exe 跑不起来」。
 
 #### 应用化改造：程序 / 数据 / 工作区三分
 
-照 Typora、Anki、TeXStudio 的结构，把「程序只读」「数据可写」「内容由用户指定」分成三处。此前所有东西都住在 `Tools/` 一个目录里，装到 `Program Files` 后配置、日志、模型、状态全部写失败。
+照 Typora、Anki、TeXStudio 的结构，把「程序只读」「数据可写」「内容由用户指定」分成三处。此前所有东西都住在 `WorkingTools/` 一个目录里，装到 `Program Files` 后配置、日志、模型、状态全部写失败。
 
 * **目录：`tools/` 组件、`src/` 面板源码、`resources/` 资源**
     * 18 个工具目录移到 `tools/`（对应 `plugins/` 的语义）；面板与打包脚本留在 `src/`，安装包不带这一层；`tools.ico` 与 `panel_gui.html` 进 `resources/`。
     * `panel_core` 的 `SCRIPTS_DIR` 指向 `tools/`，`TOOLS_ROOT` 仍是程序目录；`panel_actions` 的表单执行与 `describe_tools()` 的存在性检查同步。
     * 工具目录的层级没变（仍在程序目录下两级），上溯推导的 `WORKSPACE` 因而不受影响 —— 但下一条把它们整体换掉了。
 * **`tools/app_paths.py`：数据落点与工作区只在这里定义一次**
-    * `portable()` 判定形态：环境变量 `LATEX_TOOLBOX_PORTABLE` → 程序目录下的 `portable.flag` → 程序目录的父级像不像工作区（有 `LaTeX_Notes` 或 `Template`）。
+    * `portable()` 判定形态：环境变量 `LATEX_TOOLBOX_PORTABLE` → 程序目录下的 `portable.flag` → 程序目录的父级像不像工作区（有 `Learning/LaTeXNotes` 或 `Template`）。
     * `workspace()`：`config.json` 的 `workspace` 优先（相对路径按配置文件目录解析），缺失回退「程序目录的父级」——于是便携形态仍然零配置。
     * `data_dir(tool)` / `conf_file(tool, name)`：便携时落在 `tools/<工具>/`，安装时落在 `%LOCALAPPDATA%\LaTeX-Toolbox\<工具>\`。
     * `settings_file()` / `log_dir()`：应用级配置与日志，便携在程序目录，安装进 `%APPDATA%` / `%LOCALAPPDATA%`。
     * 配置里可给 `data_dir`，把 whisper 模型这类大件指到别的盘。
 * **12 个工具改成读配置，不再上溯推工作区**
     * `clean_aux` / `spec_sync` 的 `parent×4`、其余 8 个的 `WORKSPACE = ...parent` 全部换成 `app_paths.workspace()`。
-    * `manager` 识别「工具区」改用 `app_paths.APP_DIR`：安装形态下 `Tools/` 根本不在工作区里，原先按层级判断会把它当成一个笔记仓库。
+    * `manager` 识别「工具区」改用 `app_paths.APP_DIR`：安装形态下 `WorkingTools/` 根本不在工作区里，原先按层级判断会把它当成一个笔记仓库。
     * `symbols` 找「父目录下有多个笔记」的兜底、`video2text` 打印的工作区一并改用 `workspace()`。
 * **数据落点全部迁出程序目录**
     * `manager.conf`、`symbols.conf`、`symbols_extract.json`、`notes_tree.json`、`progress/workbench_local.json`、`video2text.conf`、`video2text/_data`、`watch_notes/_state`、`watch_notes/_logs`、面板设置、崩溃日志。
     * 读方不止一个的配置（`manager.conf` 被 `new_note` / `note_tools` / `repo_check` / `sync_paths` 读）统一走 `app_paths.conf_file()`，避免各自拼路径拼出不一致的位置。
     * `sync_paths` 的 `ITEMS` 从 `"manager/manager.conf"` 这种相对串改成 `(工具, 文件名, 键, 类型)` 四元组。
-    * `progress` 的默认 `root` 不再是 `../../../LaTeX_Notes` 这种靠层数猜的相对路径，直接是 `workspace()/LaTeX_Notes`。
+    * `progress` 的默认 `root` 不再是 `../../../Learning/LaTeXNotes` 这种靠层数猜的相对路径，直接是 `workspace()/Learning/LaTeXNotes`。
 * **打包改 onedir，产物摊到程序目录根**
     * 默认 `--onedir`：`LaTeX-Toolbox.exe`（1.8 MB）+ `_internal/`（约 92 MB），不再每次启动解包 90 MB。
     * 新增 `flatten()`：把 `dist/<名>/` 里的 exe 与 `_internal/` 移到程序目录根，覆盖前先清旧的 `_internal`，免得残留 dll 混进来。
@@ -279,7 +279,7 @@
 * **忽略规则与钩子（第三次跟着目录走）**
     * `.gitignore` 的目录前缀由 `src/` 改为 `tools/`，并新增 `_internal/`（92 MB 的运行时目录）、`config.json`、`logs/`。
     * `.gitattributes` 的 `pre-commit text eol=lf` 同步改到 `tools/check_sensitive/`。
-    * 钩子模板的查找列表改成「一段 / 两段」都试：`Tools/*/check_sensitive.py` 与 `Tools/*/*/check_sensitive.py`。脚本沉到 `Tools/tools/` 后是两级，只写一段会一个都匹配不到 —— 钩子找不到脚本就放行，防泄露静默失效。12 个仓库已再同步一次，并在 `Algebra` / `General_Topology` 实跑确认。
+    * 钩子模板的查找列表改成「一段 / 两段」都试：`WorkingTools/*/check_sensitive.py` 与 `WorkingTools/*/*/check_sensitive.py`。脚本沉到 `WorkingTools/tools/` 后是两级，只写一段会一个都匹配不到 —— 钩子找不到脚本就放行，防泄露静默失效。12 个仓库已再同步一次，并在 `Algebra` / `General_Topology` 实跑确认。
     * README 目录树再次重写，并新增「数据放在哪」一节说明两态的数据位置。
 
 #### 第五轮：应用化改造后的回归
@@ -429,19 +429,19 @@
     * 窗口级用 `QProcess`（Qt 默认已带 `CREATE_NO_WINDOW`）。**PySide6 没暴露 `setCreateProcessArgumentsModifier`**，这条 API 走不通；实测管道模式下 Qt 自己处理好了，不必干预。
 * **表格列宽可拖动**
     * `QHeaderView` 从 `ResizeToContents`/`Stretch` 改成 `Interactive` —— 前两者会锁死列宽，拖不动。
-    * 列宽初值按内容算（取该列最宽的一格 + 余量），并记进 `Tools/_panel_config.json`，下次打开恢复。
+    * 列宽初值按内容算（取该列最宽的一格 + 余量），并记进 `WorkingTools/_panel_config.json`，下次打开恢复。
 * **新增设置页与帮助页**（`panel_config.py` + `panel_pages.py`）
     * 设置页：主题（跟随系统/深色/浅色）、界面字号（四档，缩放 QSS 里的 px 字号）、破坏性操作二次确认、列宽记忆、恢复默认。
     * 帮助页：完整用法说明 + 16 个工具的用途清单表。帮助正文用 **HTML 而非 Markdown** —— Qt 的 Markdown 解析器只支持标题/粗体/代码块，列表与表格的样式几乎不可调。
-    * 配置持久化在 `Tools/_panel_config.json`，删掉即回默认。
+    * 配置持久化在 `WorkingTools/_panel_config.json`，删掉即回默认。
 * **界面细节**
     * 返回按钮从一行小字改成正式按钮「← 返回工具列表」（Secondary 样式，最小 132×32）。
     * 工具页去掉标题下方的副标题小字。
     * 快捷键：`Ctrl+1`~`Ctrl+6` 跳组、`Ctrl+,` 打开设置。
     * `pdf_upright` 的输入目录给默认值 `Exam`，不用每次手填。
 * **`build_exe`：打包成 exe**
-    * `build_exe.py` 调 PyInstaller 产出 `Tools/LaTeX-Toolbox.exe`（单文件约 37 MB，`--onedir` 为目录模式），自带 Python 运行时与 PySide6，目标机器无需装环境。
-    * exe 需要跑工具时把自己当解释器：`--exec <脚本> -- [参数]`，工具脚本仍从真实 `Tools/` 读取（它们要操作真实工作区，不能进解包临时目录）。**此机制同日已改为优先用工具 venv 的解释器**，见「第四轮：打包后的 exe」。
+    * `build_exe.py` 调 PyInstaller 产出 `WorkingTools/LaTeX-Toolbox.exe`（单文件约 37 MB，`--onedir` 为目录模式），自带 Python 运行时与 PySide6，目标机器无需装环境。
+    * exe 需要跑工具时把自己当解释器：`--exec <脚本> -- [参数]`，工具脚本仍从真实 `WorkingTools/` 读取（它们要操作真实工作区，不能进解包临时目录）。**此机制同日已改为优先用工具 venv 的解释器**，见「第四轮：打包后的 exe」。
     * **GUI 子系统程序忽略 `CREATE_NEW_CONSOLE`**，故在 `--exec` 里主动 `AllocConsole()` 再绑 `CONOUT$` / `CONIN$`；不这么做交互工具的 `input()` 直接 EOF、窗口一闪而过。
     * `--selftest` 自检：打印 frozen 标记、工具根、工作区、缺失项，并用一次性命令走通「exe 起子进程 → 捕获输出」。
     * 打包前自动关闭同名旧进程（否则文件被占用，PyInstaller 报 PermissionError）。产物与 `_build/` 已加入 `.gitignore`。

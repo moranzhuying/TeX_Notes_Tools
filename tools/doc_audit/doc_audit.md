@@ -3,7 +3,7 @@
 把 2026-11-27 文档整理时用的判据固化成一次可重跑的命令。面板选项 17，可直接跑：
 
 ```
-python -X utf8 Tools/tools/doc_audit/doc_audit.py
+python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py
 ```
 
 ## 检查项
@@ -17,7 +17,7 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py
 | `catalog` | 每份 `*_Content.md` | TeX 路径都存在；正文叶子全部入清单；条数与台账比对（不等只报警） |
 | `dangling` | 活文档里的反引号引用 | `checkpoint-*.md` 在 `.workbuddy/`、`REF-*.md` 在 `refs/`（含 `~/.workbuddy/refs/`）、相对路径存在；旧档名按 `REF-checkpoint-rename.md` 映射放行 |
 | `lag` | `CHANGELOG.md` | 落后最后一次提交 ≤ 30 天 |
-| `record_fields` | `LaTeX_Notes/*/Materials/**/record.md` | `待核对问题` 取 未检查/无/待核对：…/已裁决：…；`证明位置与待补事项` 取 未检查/（无）/待补：…/已回填：…/已复核 |
+| `record_fields` | `Learning/LaTeXNotes/*/Materials/**/record.md` | `待核对问题` 取 未检查/无/待核对：…/已裁决：…；`证明位置与待补事项` 取 未检查/（无）/待补：…/已回填：…/已复核 |
 | `checkpoints` | `.workbuddy/checkpoints/*.md` | 七节齐全有序、≤100 行、抬头含「更新/状态/仓库」 |
 | `readme_order` | 11 本笔记与 Exam 八门课程 README | 笔记五节序、课程四节序 |
 
@@ -31,12 +31,12 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py
 4. 引用按唯一的（来源文件，目标名）对计数，不按行。
 5. 每日日志 `.workbuddy/memory/*.md` 不扫：它是历史记录，引用随文件删除而失效属预期。
 6. `REF-checkpoint-rename.md` 整份豁免；含「替代 / 并入 / 合并 / 已删 / 旧名 / 改名 / 归档 / 不是 / 旧版 / 不存在」的句子豁免。
-7. `LaTeX_Notes/<Book>/...`、`{a,b}.py`、`YYYY-MM-DD.md` 是写法示例，不当引用。
+7. `Learning/LaTeXNotes/<Book>/...`、`{a,b}.py`、`YYYY-MM-DD.md` 是写法示例，不当引用。
 
 ## 自检
 
 ```
-python -X utf8 Tools/tools/doc_audit/doc_audit.py --self-test
+python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py --self-test
 ```
 
 构造一个干净的小仓（应零 `FAIL`），再逐项注入错误，要求各自命中：规范副本分叉、MEMORY 超限、
@@ -47,8 +47,8 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py --self-test
 `model_probe.py` 是同一目录下的配套脚本，替代已删除的 `outputs/_check_model_ids.py`：
 
 ```
-python -X utf8 Tools/tools/doc_audit/model_probe.py --list    # 站方 /v1/models 与配置对账
-python -X utf8 Tools/tools/doc_audit/model_probe.py --all     # 全部条目跑四项探针
+python -X utf8 WorkingTools/tools/doc_audit/model_probe.py --list    # 站方 /v1/models 与配置对账
+python -X utf8 WorkingTools/tools/doc_audit/model_probe.py --all     # 全部条目跑四项探针
 ```
 
 只打印 id 与结果，不打印 apiKey。判读：400「模型已停用」或 id 不在清单里 = 死条目；

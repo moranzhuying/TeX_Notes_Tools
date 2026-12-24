@@ -40,9 +40,9 @@ AUX_EXT = {
 
 # 区域名 → 相对工作区的目录（"all" 表示扫整个工作区）
 AREAS = {
-    "notes": "LaTeX_Notes",
-    "template": "Template",
-    "tools": "Tools",
+    "notes": "Learning/LaTeXNotes",
+    "template": "Learning/LaTeXTemplate",
+    "tools": "WorkingTools",
 }
 
 # 默认不扫的区域：outputs 是混合交付区（含重要产物），SkillProjects 是探针副本

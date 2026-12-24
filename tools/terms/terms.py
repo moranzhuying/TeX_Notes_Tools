@@ -16,18 +16,18 @@
 **不带参数运行就是交互面板**（从总面板进来就是这条路）：回车默认跑全量体检，也可选
 其余项，再按提示填书名（回车 = 全部书）或候选文件，跑完停在结果上，回车回菜单。
 
-    python -X utf8 Tools/tools/terms/terms.py                    # 交互面板（回车 = 全量体检）
-    python -X utf8 Tools/tools/terms/terms.py list               # 只列五项，不执行
-    python -X utf8 Tools/tools/terms/terms.py health
-    python -X utf8 Tools/tools/terms/terms.py check  --book General_Topology
-    python -X utf8 Tools/tools/terms/terms.py map
-    python -X utf8 Tools/tools/terms/terms.py lint   --book General_Topology
-    python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md
+    python -X utf8 WorkingTools/tools/terms/terms.py                    # 交互面板（回车 = 全量体检）
+    python -X utf8 WorkingTools/tools/terms/terms.py list               # 只列五项，不执行
+    python -X utf8 WorkingTools/tools/terms/terms.py health
+    python -X utf8 WorkingTools/tools/terms/terms.py check  --book General_Topology
+    python -X utf8 WorkingTools/tools/terms/terms.py map
+    python -X utf8 WorkingTools/tools/terms/terms.py lint   --book General_Topology
+    python -X utf8 WorkingTools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md
 
 `check / map / lint / absorb / health` 之后的参数**原样转发**给对应脚本（health 无参数），写什么由那份脚本
 自己定义（含 `--write`）。批量快捷方式（与上面的写法等价）：
 
-    python -X utf8 Tools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md --write
+    python -X utf8 WorkingTools/tools/terms/terms.py absorb --book General_Topology --file tmp/out.md --write
 
 工作目录固定为工作区根：`--file` 的写法按工作区相对路径算（与
 `.workbuddy` 的用法示例 `--file tmp/out.md` 一致）。
@@ -80,7 +80,7 @@ def python_exe() -> str:
 
 def books() -> list[str]:
     """工作区里带 `GLOSSARY.md` 的书。"""
-    notes = WORKSPACE / "LaTeX_Notes"
+    notes = WORKSPACE / "Learning/LaTeXNotes"
     if not notes.is_dir():
         return []
     return sorted(p.name for p in notes.iterdir() if (p / "GLOSSARY.md").is_file())

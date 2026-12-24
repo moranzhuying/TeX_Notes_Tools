@@ -53,7 +53,7 @@ class Changes:
 
                 try:
                     root = Path(self.root).resolve()
-                    shelf = root / 'LaTeX_Notes' if (root / 'LaTeX_Notes').is_dir() else root
+                    shelf = root / 'Learning/LaTeXNotes' if (root / 'Learning/LaTeXNotes').is_dir() else root
                     if not safe(shelf, root):
                         raise StoreError('变化扫描书架入口为链接：' + str(shelf))
                     shelf = shelf.resolve()

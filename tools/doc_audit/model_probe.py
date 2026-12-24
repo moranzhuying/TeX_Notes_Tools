@@ -6,9 +6,9 @@
 **只打印 id 与结果，不打印 apiKey。**
 
 用法：
-    python -X utf8 Tools/tools/doc_audit/model_probe.py --list          # 只查站方 /v1/models
-    python -X utf8 Tools/tools/doc_audit/model_probe.py gpt-6.1-sol # 四项探针
-    python -X utf8 Tools/tools/doc_audit/model_probe.py --all            # 全部条目跑探针
+    python -X utf8 WorkingTools/tools/doc_audit/model_probe.py --list          # 只查站方 /v1/models
+    python -X utf8 WorkingTools/tools/doc_audit/model_probe.py gpt-6.1-sol # 四项探针
+    python -X utf8 WorkingTools/tools/doc_audit/model_probe.py --all            # 全部条目跑探针
 
 判读：HTTP 400「模型已停用」或 id 不在站方清单 = 配置死条目；403 额度/风控 = 暂时不可用。
 """
@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-IMG_CANDIDATES = sorted((ROOT / "LaTeX_Notes").glob("*/*/C01/S01/N01/images/*.png"))
+IMG_CANDIDATES = sorted((ROOT / "Learning/LaTeXNotes").glob("*/*/C01/S01/N01/images/*.png"))
 
 
 def load() -> list[dict]:

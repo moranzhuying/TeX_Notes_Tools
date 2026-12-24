@@ -42,7 +42,7 @@ class NoOldPanelTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix='no old panel ') as temporary:
             root = Path(temporary)
-            book = root / 'LaTeX_Notes/Book'
+            book = root / 'Learning/LaTeXNotes/Book'
             material = book / 'Materials/C1/N1'
             material.mkdir(parents=True)
             (book / 'main.tex').write_text('\\title{\\texorpdfstring{$\\R^{n}$}{Rn}}\n\\chapter{第一章}\n\\input{unit}\n', encoding='utf-8')
@@ -50,7 +50,7 @@ class NoOldPanelTests(unittest.TestCase):
             (book / 'Probe_Content.md').write_text('| 目编号 | TeX | 资料目录 |\n|---|---|---|\n| C1/N1 | unit.tex | Materials/C1/N1 |\n', encoding='utf-8')
             for name in ('body.md', 'proof.md', 'record.md'):
                 (material / name).write_text('', encoding='utf-8')
-            old = root / 'Tools/src/progress'
+            old = root / 'WorkingTools/src/progress'
             old.mkdir(parents=True)
             for name in forbidden - {'progress.py'}:
                 (old / name).write_text('损坏的旧状态', encoding='utf-8')

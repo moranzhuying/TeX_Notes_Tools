@@ -33,7 +33,7 @@ def digest(path):
 
 
 def snapshot(workspace, source):
-    roots = [workspace / 'LaTeX_Notes', source,
+    roots = [workspace / 'Learning/LaTeXNotes', source,
              workspace / 'outputs/legacy_retirement_20261013',
              workspace / 'outputs/old_panel_retirement_20261013']
     result = {}
@@ -130,7 +130,7 @@ def worker(args):
               'isolated': bool(sys.flags.isolated), 'cwd': str(Path.cwd()),
               'sys_path': list(sys.path)}
     if args.worker == 'real':
-        root = Path(args.workspace) / 'LaTeX_Notes'
+        root = Path(args.workspace) / 'Learning/LaTeXNotes'
         books = []
         for book in ro.discover(root):
             navigation = BookStore(root, book.name, request_read=True).navigation()
@@ -262,7 +262,7 @@ def main():
         worker(args)
         return
     workspace = Path(args.workspace).resolve()
-    source = workspace / 'Tools/src/progress'
+    source = workspace / 'WorkingTools/src/progress'
     output = Path(args.output).resolve() if args.output else workspace / 'outputs/no_legacy_acceptance_20261013/boot'
     output.mkdir(parents=True, exist_ok=True)
     before = snapshot(workspace, source)

@@ -56,7 +56,7 @@ class NewWritesAfterRetirement(portable.PortableTests):
             for route,value in persisted: self.assertEqual(self.request(reopened,route),(200,value))
             self.assertEqual(self.request(reopened,review_route)[1]['row']['数学审核'],'未检查')
             launcher=importlib.import_module('workbench_launcher')
-            store=importlib.import_module('workbench_store').BookStore(self.root/'LaTeX_Notes','ProbeBook')
+            store=importlib.import_module('workbench_store').BookStore(self.root/'Learning/LaTeXNotes','ProbeBook')
             config=self.base/'permission.json'
             granted=launcher.grant_books(launcher.defaults()|{'root':str(self.root)}, {'ProbeBook':store.identity()['book_id']}, config)
             reopened.write_validator=lambda: launcher.write_permission(granted,config)

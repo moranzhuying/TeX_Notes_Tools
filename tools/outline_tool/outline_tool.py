@@ -17,7 +17,7 @@ outline_tool.py — 大纲 md 的创建 / 导出 / 校验
     python outline_tool.py --export <笔记目录> [输出.md]
     python outline_tool.py --from-text <清单.txt> [输出.md]    # 层级按层数自动推断
 
-大纲 md 里 `levels:` 怎么写的规范，见 new_note.py 的模块文档与 Tools/README.md；
+大纲 md 里 `levels:` 怎么写的规范，见 new_note.py 的模块文档与 WorkingTools/README.md；
 本工具不重复实现解析，直接 `import new_note` 复用（同一目录，两个脚本共享一套规则）。
 """
 import os

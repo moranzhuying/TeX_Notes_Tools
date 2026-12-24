@@ -25,10 +25,10 @@
 
 用法：
 
-    python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py                # 只检查
-    python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --fix          # 检查并修复
-    python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --watch --fix  # 常驻
-    python -X utf8 Tools/tools/doc_hygiene/doc_hygiene.py --self-test    # 自检
+    python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py                # 只检查
+    python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --fix          # 检查并修复
+    python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --watch --fix  # 常驻
+    python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --self-test    # 自检
 """
 from __future__ import annotations
 
@@ -48,10 +48,10 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", "build", "media", ".venv", "
              "testbed", ".pytest_cache", "site-packages"}
 PROTECTED = {"AGENTS.md", "项目规范.md"}
 BOOK_REL = ("Content/", "Materials/", "failures/", "alarm/")
-PATH_PREFIX = (".workbuddy/", "Tools/", "outputs/", "LaTeX_Notes/", "Template/",
-               "Materials/", "tmp/", "data/", "Exam/", "Manim/", "Thesis/",
-               "TeachingDesign/", "Ref_Result/", "SkillProjects/", "SkillSurvey/",
-               "BourbakiMathLatex/", "Content/", "failures/")
+PATH_PREFIX = (".workbuddy/", "WorkingTools/", "outputs/", "Learning/LaTeXNotes/", "Learning/LaTeXTemplate/",
+               "Materials/", "tmp/", "data/", "School/Exam/", "School/Thesis/",
+               "Work/TeachingDesign/", "Learning/Ref_Result/", "SkillProjects/", "Learning/SkillSurvey/",
+               "Content/", "failures/")
 PLACEHOLDER = re.compile(r"[<>{}*$]|YYYY|\.\.\.|xxx|Xxx|Cxx|Sxx|Nxx")
 SENSITIVE = re.compile(r"\S×\S")
 EXEMPT_LINE = re.compile(r"不存在|已删|旧版|旧名|改名|作废|原先|历史|勿照此")
@@ -238,10 +238,10 @@ def resolve(root: Path, tok: str, base: Path | None = None) -> bool:
         if c.exists():
             return True
     if t.startswith(BOOK_REL):
-        notes = root / "LaTeX_Notes"
+        notes = root / "Learning/LaTeXNotes"
         if notes.is_dir() and any((b / t).exists() for b in notes.iterdir() if b.is_dir()):
             return True
-        tpl = root / "Template"
+        tpl = root / "Learning/LaTeXTemplate"
         if tpl.is_dir() and any((b / t).exists() for b in tpl.iterdir() if b.is_dir()):
             return True
     if "/" not in t:
@@ -338,9 +338,9 @@ def replace_token(line: str, old: str, new: str) -> str:
 def targets(root: Path, with_daily: bool = False, with_user: bool = False) -> list[Path]:
     pats = ["AGENTS.md", "项目规范.md", "README.md", "CHANGELOG.md",
             ".workbuddy/checkpoint-*.md", ".workbuddy/memory/MEMORY.md",
-            "LaTeX_Notes/*/README.md", "LaTeX_Notes/*/CHANGELOG.md",
-            "Template/*/README.md", "Template/*/CHANGELOG.md",
-            "Tools/README.md", "Tools/CHANGELOG.md"]
+            "Learning/LaTeXNotes/*/README.md", "Learning/LaTeXNotes/*/CHANGELOG.md",
+            "Learning/LaTeXTemplate/*/README.md", "Learning/LaTeXTemplate/*/CHANGELOG.md",
+            "WorkingTools/README.md", "WorkingTools/CHANGELOG.md"]
     if with_daily:
         pats.append(".workbuddy/memory/2*.md")
     out: list[Path] = []
@@ -532,7 +532,7 @@ def check_obsolete(root: Path, apply: bool, prune: bool) -> tuple[list[Issue], l
         m = re.search(r"checkpoint-([A-Za-z0-9-]+)\.md$", p.name)
         if not stale and m:
             slug = m.group(1)
-            hits = list((root / "LaTeX_Notes").glob(f"*/Content/{slug.split('-')[0]}")) \
+            hits = list((root / "Learning/LaTeXNotes").glob(f"*/Content/{slug.split('-')[0]}")) \
                 if slug[:1].isalpha() else []
             if slug.upper().startswith("C") and not hits and slug.count("-") >= 1:
                 stale = True
@@ -674,15 +674,15 @@ def self_test() -> int:
         root = Path(td) / "ws"
         (root / ".workbuddy/memory").mkdir(parents=True)
         (root / ".workbuddy/refs").mkdir(parents=True)
-        (root / "Tools/tools/demo").mkdir(parents=True)
-        (root / "Tools/tools/demo/demo.py").write_text("print(1)\n", encoding="utf-8")
-        (root / "Tools/tools/demo/demo.md").write_text("# demo\n", encoding="utf-8")
+        (root / "WorkingTools/tools/demo").mkdir(parents=True)
+        (root / "WorkingTools/tools/demo/demo.py").write_text("print(1)\n", encoding="utf-8")
+        (root / "WorkingTools/tools/demo/demo.md").write_text("# demo\n", encoding="utf-8")
 
         (root / "AGENTS.md").write_text(
             "## 表述风格\n\n禁用词：值得注意的是、总的来说、Delve。\n\n"
             "### 禁用短语（2 条）\n\n这句话稳｜行，xxx\n", encoding="utf-8")
         (root / ".workbuddy/memory/MEMORY.md").write_text(
-            "# 记忆\n\n见 `Tools/tools/demo/moved.md`。\n\n⚠️ 只剩符号的一行。\n\n"
+            "# 记忆\n\n见 `WorkingTools/tools/demo/moved.md`。\n\n⚠️ 只剩符号的一行。\n\n"
             "值得注意的是，编译要跑两遍。\n\n    * ⚠️ 嵌套列表项。\n\n"
             "| a | b |\n|---|---|\n| 1 | 2 |\n",
             encoding="utf-8")
@@ -716,18 +716,18 @@ def self_test() -> int:
                read_text(rd).replace("\r\n", "\n").startswith("---\ntitle: t\n---"))
 
         cp = root / ".workbuddy/checkpoint-demo.md"
-        cp.write_text("# 检查点\n\n见 `Tools/tools/demo/gone.py`。\n\n见 `outputs/gone2.md`。\n",
+        cp.write_text("# 检查点\n\n见 `WorkingTools/tools/demo/gone.py`。\n\n见 `outputs/gone2.md`。\n",
                       encoding="utf-8")
         oi, oa, pr = check_obsolete(root, True, True)
         expect("过期检查点命中", any(i.code == "obsolete" for i in oi))
         expect("检查点已删", not cp.exists())
 
-        stem = root / "Tools/tools/demo/demo.md"
+        stem = root / "WorkingTools/tools/demo/demo.md"
         issues3, _ = process_file(stem, root, idx, words, phrases, True)
         expect("现存引用不误报", not [i for i in issues3 if i.code == "dangling"])
 
         bad = root / "bad.md"
-        bad.write_text("---\ntitle: x\n- `Tools/tools/demo/no.md`\n---\n\n# h\n", encoding="utf-8")
+        bad.write_text("---\ntitle: x\n- `WorkingTools/tools/demo/no.md`\n---\n\n# h\n", encoding="utf-8")
         process_file(bad, root, idx, words, phrases, True)
         expect("frontmatter 内不删行", read_text(bad).count("---") == 2)
 

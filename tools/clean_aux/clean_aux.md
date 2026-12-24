@@ -48,6 +48,6 @@ python clean_aux.py --area notes     # 只处理某区域：notes / template / t
 ## 注意事项
 
 - 删除是直接 `unlink`，不进回收站，不可撤销；释放的空间按删除前的大小统计。
-- 区域名只认 `notes`、`template`、`tools`、`all`，分别对应工作区下的 `LaTeX_Notes`、`Template`、`Tools` 与整个工作区。
+- 区域名只认 `notes`、`template`、`tools`、`all`，分别对应工作区下的 `Learning/LaTeXNotes`、`Template`、`WorkingTools` 与整个工作区。
 - 删掉的都是可再生产物，但下次编译要重跑两趟才能恢复目录与交叉引用。
 - 只按扩展名判断，同名却并非编译产物的文件（例如手工维护的 `.idx`）也会被删。

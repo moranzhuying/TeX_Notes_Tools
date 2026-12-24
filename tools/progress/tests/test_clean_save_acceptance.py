@@ -19,7 +19,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 PRODUCT = Path(__file__).resolve().parents[1]
-WORKSPACE = PRODUCT.parents[2]      # progress → src → Tools → 工作区
+WORKSPACE = PRODUCT.parents[2]      # progress → src → WorkingTools → 工作区
 BOOKS = ('General_Topology', 'Algebra', 'Integral_Theory', 'Topological_Vector_Space',
          'Functions_of_a_Real_Variable', 'Spectral_Theory', 'Algebraic_Topology',
          'Differential_and_Analytic_Manifolds')
@@ -60,7 +60,7 @@ class CleanSave(unittest.TestCase):
                 shutil.copyfile(source, self.modules / source.name)
         shutil.copyfile(PRODUCT / 'workbench_editor.html', self.modules / 'workbench_editor.html')
         self.root = self.base / 'workspace'
-        self.shelf = self.root / 'LaTeX_Notes'
+        self.shelf = self.root / 'Learning/LaTeXNotes'
         self.ids = {}
         for name in BOOKS:
             self.fixture(self.shelf / name, name)
@@ -205,7 +205,7 @@ class CleanSave(unittest.TestCase):
         return saved
 
     def test_default_readonly_poison_zero_write(self):
-        poison = self.root / 'Tools/src/progress'
+        poison = self.root / 'WorkingTools/src/progress'
         poison.mkdir(parents=True)
         for name in ('progress_marks.json', 'progress_settings.json', 'progress.conf'):
             with self.original_io(poison / name, 'wb') as stream:
@@ -318,7 +318,7 @@ class CleanSave(unittest.TestCase):
 
 
 def real_snapshot():
-    targets = [WORKSPACE / 'LaTeX_Notes']
+    targets = [WORKSPACE / 'Learning/LaTeXNotes']
     targets += [PRODUCT / name for name in ('workbench_local.json', 'progress_marks.json', 'progress_settings.json', 'progress.conf', 'progress_marks.json.bak', 'progress_settings.json.bak')]
     result = {}
     for target in targets:

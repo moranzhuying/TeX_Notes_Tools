@@ -38,7 +38,7 @@ def _venv_python():
     if override and Path(override).is_file():
         return Path(override)
     bases = [Path.home() / ".workbuddy" / "binaries" / "python" / "envs" / "default"]
-    # 工作区里也放一份的机器：Tools/src/panel_qt.py → 上溯三级到工作区
+    # 工作区里也放一份的机器：WorkingTools/src/panel_qt.py → 上溯三级到工作区
     bases.append(Path(__file__).resolve().parents[2]
                  / ".workbuddy" / "binaries" / "python" / "envs" / "default")
     for base in bases:
@@ -116,7 +116,7 @@ def _bind_console():
 
 
 def error_log_path():
-    """崩溃日志的落点。日志统一进「日志目录」（便携版 `Tools/logs/`，
+    """崩溃日志的落点。日志统一进「日志目录」（便携版 `WorkingTools/logs/`，
     安装版 `%LOCALAPPDATA%\\LaTeX-Toolbox\\logs\\`）—— 别写进解包临时目录，
     也别写程序目录（安装后只读）。"""
     try:
@@ -143,7 +143,7 @@ def _pause(msg):
 def exec_tool(argv):
     """以自身当解释器执行一个 .py —— 打包成 exe 且找不到 venv python 时走这里。
 
-    工具脚本必须从磁盘上的真实 Tools 目录跑（它们要操作真实工作区），
+    工具脚本必须从磁盘上的真实 WorkingTools 目录跑（它们要操作真实工作区），
     不能塞进 exe 的解包临时目录，所以这里是「解释器」而不是「导入器」。
 
     注意这条路是兜底：exe 的解释器没有工具依赖（pymupdf / numpy /

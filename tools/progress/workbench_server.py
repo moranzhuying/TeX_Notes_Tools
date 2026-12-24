@@ -41,7 +41,7 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, root, port=0, allow_write=False, write_books=(), *, allow_open=False, texstudio=None):
         self.root = Path(root).resolve(strict=True)
-        self.shelf = self.root / 'LaTeX_Notes' if (self.root / 'LaTeX_Notes').is_dir() else self.root
+        self.shelf = self.root / 'Learning/LaTeXNotes' if (self.root / 'Learning/LaTeXNotes').is_dir() else self.root
         self.allow_open = allow_open
         self.open_lock = threading.RLock()
         self.texstudio = pdf.executable(texstudio, 'texstudio') if texstudio else None

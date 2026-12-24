@@ -86,7 +86,7 @@ def bindings(path):
 def discover(root):
     """只发现登记入口，不读取正文；每次调用重新检查书架边界。"""
     root = Path(root).resolve()
-    shelf = root / "LaTeX_Notes" if (root / "LaTeX_Notes").is_dir() else root
+    shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
     books = []
     for p in sorted(shelf.iterdir()):
         if not p.is_dir() or not list(p.glob("*_Content.md")):
@@ -206,7 +206,7 @@ def content(path, raw=None):
 
 def scan(root):
     root = Path(root).resolve()
-    shelf = root / "LaTeX_Notes" if (root / "LaTeX_Notes").is_dir() else root
+    shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
     result = {"schema_version": 1, "snapshot_at": datetime.now().astimezone().isoformat(timespec="seconds"), "readonly": True, "identity_policy": "项目目录展示命名空间，未建立永久不可变book_id", "books": [], "conflicts": [], "legacy": {}, "summary": {}}
     for book in sorted(p for p in shelf.iterdir() if p.is_dir() and list(p.glob("*_Content.md"))):
         if not book.resolve().is_relative_to(shelf.resolve()):
@@ -351,8 +351,8 @@ def main():
             raise ValueError("输出已存在，禁止覆盖任何现有文件")
         if output.suffix.lower() != ".json" or not output.parent.is_dir():
             raise ValueError("输出须为现有目录下的新JSON文件")
-        shelf = root / "LaTeX_Notes" if (root / "LaTeX_Notes").is_dir() else root
-        if output.is_relative_to(shelf) or any(output.is_relative_to(root / part) for part in ("Tools", "Template")):
+        shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
+        if output.is_relative_to(shelf) or any(output.is_relative_to(root / part) for part in ("WorkingTools", "Learning/LaTeXTemplate")):
             raise ValueError("输出不得写入真实输入目录")
         data = scan(root)
         with output.open("x", encoding="utf-8", newline="\n") as stream:

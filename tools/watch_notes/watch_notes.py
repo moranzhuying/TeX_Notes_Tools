@@ -12,12 +12,12 @@ watch_notes.py — 笔记目录监测与滚动 git 历史压缩
 为什么不是「每次删掉最早一条」：提交也在按检测间隔不断产生，一次只删一条时
 净增长永远为正，历史只会变慢地涨下去。按上限裁剪（``--keep``，默认 20）才收敛。
 
-不带参数运行就是交互面板：列出工作区 ``LaTeX_Notes`` 下的仓库，选一个、
+不带参数运行就是交互面板：列出工作区 ``Learning/LaTeXNotes`` 下的仓库，选一个、
 设好间隔与保留条数后启动。状态与日志写在工具目录下的 ``_state/`` 与 ``_logs/``。
 
     python watch_notes.py                        # 交互面板
     python watch_notes.py --list                 # 只列可监测仓库
-    python watch_notes.py --dir Algebra          # 直接监测（相对 LaTeX_Notes）
+    python watch_notes.py --dir Algebra          # 直接监测（相对 Learning/LaTeXNotes）
     python watch_notes.py --dir Algebra --once   # 只跑一轮后退出
     python watch_notes.py --dir Algebra --fresh  # 丢弃上次状态，重新开始
     python watch_notes.py --dir Algebra --keep 5 # 历史只留最新 5 条
@@ -46,7 +46,7 @@ import app_paths  # noqa: E402
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
 
 WORKSPACE = _workspace()                         # 工作区根
-NOTES_ROOT = WORKSPACE / "LaTeX_Notes"
+NOTES_ROOT = WORKSPACE / "Learning/LaTeXNotes"
 
 STATE_DIR = app_paths.data_dir("watch_notes", ensure=True) / "_state"
 LOG_DIR = app_paths.data_dir("watch_notes", ensure=True) / "_logs"
@@ -365,7 +365,7 @@ def acquire_lock(repo):
 
 
 def list_repos():
-    """列出 LaTeX_Notes 下的 git 仓库。"""
+    """列出 Learning/LaTeXNotes 下的 git 仓库。"""
     repos = []
     if NOTES_ROOT.is_dir():
         for p in sorted(NOTES_ROOT.iterdir()):
@@ -375,7 +375,7 @@ def list_repos():
 
 
 def resolve_repo(arg):
-    """--dir 既可为绝对路径，也可为 LaTeX_Notes 下的仓库名。"""
+    """--dir 既可为绝对路径，也可为 Learning/LaTeXNotes 下的仓库名。"""
     p = Path(arg)
     if p.is_absolute():
         return p
@@ -456,7 +456,7 @@ def interactive():
     """交互面板：选仓库、设间隔、启动。"""
     repos = list_repos()
     if not repos:
-        print("  LaTeX_Notes 下未找到 git 仓库：{}".format(NOTES_ROOT))
+        print("  Learning/LaTeXNotes 下未找到 git 仓库：{}".format(NOTES_ROOT))
         return 1
 
     print("=" * 60)
@@ -517,7 +517,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="笔记目录监测 + 滚动 git 历史压缩",
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", help="监测目录（绝对路径或 LaTeX_Notes 下仓库名）")
+    p.add_argument("--dir", help="监测目录（绝对路径或 Learning/LaTeXNotes 下仓库名）")
     p.add_argument("--list", action="store_true", help="列出可监测仓库后退出")
     p.add_argument("--interval", type=int, default=DEFAULT_INTERVAL,
                    help="检测间隔秒数（默认 %(default)s，最少 {}）".format(MIN_INTERVAL))
@@ -541,7 +541,7 @@ def main(argv=None):
     if args.list:
         repos = list_repos()
         if not repos:
-            print("LaTeX_Notes 下未找到 git 仓库：{}".format(NOTES_ROOT))
+            print("Learning/LaTeXNotes 下未找到 git 仓库：{}".format(NOTES_ROOT))
             return 1
         for p in repos:
             print(p.name)

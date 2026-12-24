@@ -17,9 +17,9 @@
 5. `fresh`     `check-<书>.json` 的判词指纹是否等于当前图；不等说明图改过、结论过期。
 
 用法：
-    python -X utf8 Tools/tools/materials_check/materials_check.py --all
-    python -X utf8 Tools/tools/materials_check/materials_check.py --book Algebra --heads
-    python -X utf8 Tools/tools/materials_check/materials_check.py --book Algebra --disk tmp/out/x.jsonl
+    python -X utf8 WorkingTools/tools/materials_check/materials_check.py --all
+    python -X utf8 WorkingTools/tools/materials_check/materials_check.py --book Algebra --heads
+    python -X utf8 WorkingTools/tools/materials_check/materials_check.py --book Algebra --disk tmp/out/x.jsonl
 
 口径（三次踩坑换来的）：
   · 页码读数不能用固定 clip 取：英文书把页码印在版心末行之后，法文书把页眉与正文首行
@@ -64,8 +64,8 @@ def default_ebook(root: Path) -> Path:
 
 
 def books_of(root: Path) -> list[str]:
-    """`LaTeX_Notes/` 下带 `Materials/` 的书目录名。"""
-    notes = root / "LaTeX_Notes"
+    """`Learning/LaTeXNotes/` 下带 `Materials/` 的书目录名。"""
+    notes = root / "Learning/LaTeXNotes"
     if not notes.is_dir():
         return []
     return sorted(p.name for p in notes.iterdir()
@@ -387,7 +387,7 @@ def check_fresh(book: str, base: Path, state: Path) -> list[str]:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="素材（按目切图）收口核对")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[3]),
-                    help="工作区根（含 LaTeX_Notes/）")
+                    help="工作区根（含 Learning/LaTeXNotes/）")
     ap.add_argument("--book", action="append", default=[], help="只查指定书，可重复")
     ap.add_argument("--all", action="store_true", help="全部检查（默认 manifest+toc+fresh）")
     ap.add_argument("--manifest", action="store_true")
@@ -400,12 +400,12 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
-    notes = root / "LaTeX_Notes"
+    notes = root / "Learning/LaTeXNotes"
     state = Path(args.state_dir) if args.state_dir else root / ".workbuddy"
     ebook = Path(args.ebook_root) if args.ebook_root else default_ebook(root)
     books = args.book or books_of(root)
     if not books:
-        print("没找到书：确认 --root 指向含 LaTeX_Notes/ 的目录")
+        print("没找到书：确认 --root 指向含 Learning/LaTeXNotes/ 的目录")
         return 2
 
     want_heads = args.heads or args.all

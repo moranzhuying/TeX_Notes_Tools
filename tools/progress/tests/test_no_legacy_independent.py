@@ -44,7 +44,7 @@ class PortableTests(unittest.TestCase):
                 shutil.copyfile(source, self.modules / source.name)
         shutil.copyfile(PRODUCT / 'workbench_editor.html', self.modules / 'workbench_editor.html')
         self.root = self.base / 'workspace'
-        self.book = self.root / 'LaTeX_Notes/ProbeBook'
+        self.book = self.root / 'Learning/LaTeXNotes/ProbeBook'
         material = self.book / 'Materials/C1/S1/N1'
         material.mkdir(parents=True)
         self.uid = 'C1/S1/N1'
@@ -183,7 +183,7 @@ class PortableTests(unittest.TestCase):
         self.exercise_reads()
 
     def test_poison_old_state_corpus_ignored(self):
-        directory = self.root / 'Tools/src/progress'
+        directory = self.root / 'WorkingTools/src/progress'
         directory.mkdir(parents=True)
         corpus = [
             '{"entries":{"unit.tex":{"marks":{"math":"done"},"note":"injected"}},"nodes":{}}',

@@ -353,7 +353,7 @@ def main():
 
     # --check：供 git 钩子（.git/hooks/pre-commit）调用，只检查不提交。
     # 必须在 chdir 之前处理：钩子触发时 cwd 是被提交的仓库，若先 chdir 到
-    # Tools/commit/，扫描的会是本工具集仓库的暂存区，防泄露实际失效。
+    # WorkingTools/commit/，扫描的会是本工具集仓库的暂存区，防泄露实际失效。
     if "--check" in argv:
         hits = scan_sensitive()
         if not hits:
@@ -430,7 +430,7 @@ def main():
             print(f"[预览] 将写入 CHANGELOG.md（{cat}）")
         else:
             # CHANGELOG 定位：先看脚本同级（笔记仓库根，脚本就在仓库根），
-            # 再逐级上探（Tools 布局下脚本在 tools/commit/，Tools 根在上两级）。
+            # 再逐级上探（WorkingTools 布局下脚本在 tools/commit/，WorkingTools 根在上两级）。
             # 一份脚本要在两种布局下都能用，不能写死层数。
             here = os.path.dirname(os.path.abspath(__file__))
             cands = []

@@ -464,7 +464,7 @@ def notes_root():
         p = Path(os.path.expanduser(os.path.expandvars(root)))
         if p.is_dir():
             return p
-    guess = WORKSPACE / "LaTeX_Notes"
+    guess = WORKSPACE / "Learning/LaTeXNotes"
     return guess if guess.is_dir() else None
 
 
@@ -833,7 +833,7 @@ def material_entries(tree, levels):
 def catalog_script():
     """`<缩写>_Content.md` 的唯一生成器（`.workbuddy/tools/book/content_catalog.py`）。
 
-    放在 `.workbuddy/` 不在 `Tools/`：它是项目私有工具，`Tools/` 要能单独发布。
+    放在 `.workbuddy/` 不在 `WorkingTools/`：它是项目私有工具，`WorkingTools/` 要能单独发布。
     找不到时降级为「打印命令」，不在这里另写一份格式 —— 两处各写一份正是当初跑偏的原因。
     """
     return WORKSPACE / ".workbuddy" / "tools" / "content_catalog.py"
@@ -1320,7 +1320,7 @@ def interactive():
         return 1
 
     templates = []
-    tdir = WORKSPACE / "Template"
+    tdir = WORKSPACE / "Learning/LaTeXTemplate"
     if tdir.is_dir():
         templates = [d.name for d in sorted(tdir.iterdir())
                      if d.is_dir() and (d / "main.tex").is_file()]
@@ -1376,7 +1376,7 @@ def interactive():
     root = notes_root()
     if root is None:
         print("  ! 未找到笔记根目录：manager.conf 的 root 无效，"
-              "工作区下也没有 LaTeX_Notes。")
+              "工作区下也没有 Learning/LaTeXNotes。")
         return 1
     target = root / name
     template = tdir / tpl
@@ -1684,7 +1684,7 @@ def main():
         return mt.self_test()
 
     template = opt("--template")
-    template = Path(template) if template else WORKSPACE / "Template" / "Math-Note"
+    template = Path(template) if template else WORKSPACE / "Learning/LaTeXTemplate" / "Math-Note"
     outline_file = opt("--outline")
     levels_spec = opt("--levels")
     abbreviation = opt("--abbreviation")

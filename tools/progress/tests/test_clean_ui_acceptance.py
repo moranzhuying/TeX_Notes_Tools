@@ -17,14 +17,14 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 
 WS = Path(__file__).resolve().parents[4]
-PRODUCT = WS / 'Tools/src/progress'
+PRODUCT = WS / 'WorkingTools/src/progress'
 OUT = WS / 'outputs/no_legacy_acceptance_20261013/ui'
 OLD = {'progress', 'progress_ui', 'workbench_legacy'}
 
 
 def hashes():
-    files = [p for p in (WS / 'LaTeX_Notes').rglob('*') if p.is_file() and '.git' not in p.parts]
-    files += list((WS / 'LaTeX_Notes').glob('*/.git/index'))
+    files = [p for p in (WS / 'Learning/LaTeXNotes').rglob('*') if p.is_file() and '.git' not in p.parts]
+    files += list((WS / 'Learning/LaTeXNotes').glob('*/.git/index'))
     files += [p for p in PRODUCT.glob('progress_*') if p.is_file()]
     files += [p for p in WS.iterdir() if p.is_file()]
     return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
@@ -84,7 +84,7 @@ def main():
                 if source.stem != 'workbench_legacy':
                     shutil.copyfile(source, runtime / source.name)
             shutil.copyfile(PRODUCT / 'workbench_editor.html', runtime / 'workbench_editor.html')
-            root = base / 'workspace'; book = root / 'LaTeX_Notes/ProbeBook'
+            root = base / 'workspace'; book = root / 'Learning/LaTeXNotes/ProbeBook'
             (book / 'Materials/C1/S1/N1').mkdir(parents=True)
             (book / 'Materials/C1/S1/N2').mkdir()
             target = book / '中文 空格 & [合法] #命中.tex'

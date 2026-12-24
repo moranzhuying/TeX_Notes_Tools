@@ -6,12 +6,12 @@
 ## 运行方式
 
 ```bash
-python -X utf8 Tools/tools/build_single/build_single.py <书目录> --list
-python -X utf8 Tools/tools/build_single/build_single.py <书目录> --chapter <章目录或唯一子串>
-python -X utf8 Tools/tools/build_single/build_single.py <书目录> --chapter <章目录> --passes 2 --out <目录>
+python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --list
+python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --chapter <章目录或唯一子串>
+python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --chapter <章目录> --passes 2 --out <目录>
 ```
 
-`<书目录>` 可以是 `LaTeX_Notes` 下的目录名，也可以是书仓库路径；`--chapter` 取 `Content/` 下一级目录名
+`<书目录>` 可以是 `Learning/LaTeXNotes` 下的目录名，也可以是书仓库路径；`--chapter` 取 `Content/` 下一级目录名
 或其唯一子串。默认引擎 `C:\texlive\2025\bin\windows\xelatex.exe`，可用 `--engine` 指定。
 
 ## 命令行实际输出

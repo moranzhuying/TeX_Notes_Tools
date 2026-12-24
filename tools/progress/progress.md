@@ -6,7 +6,7 @@
 
 ## 总面板入口
 
-从工作区运行 `python Tools/launcher.py`：
+从工作区运行 `python WorkingTools/launcher.py`：
 
 - **选项 4「写作工作台（默认只读）」**：打开前台日常配置面板 `progress/workbench_launcher.py`，检查 root、端口和 TeXstudio 路径后启动本面板托管的服务。默认端口 `7656`，默认不授权保存、初始化或调起编辑器；allow-open 须单独开启。
 - `progress/` 只有本工作台一套文件，没有并存的旧版目录，也不设旧版面板入口。
@@ -17,7 +17,7 @@
 在工作区独立启动（不打开浏览器）：
 
 ```text
-python Tools/progress/workbench_server.py --root LaTeX_Notes --port 7656 --no-browser
+python WorkingTools/progress/workbench_server.py --root Learning/LaTeXNotes --port 7656 --no-browser
 ```
 
 `workbench_server.py` 仍要求显式 `--root`；日常配置面板从配置文件读取并验证根目录，不依赖当前目录猜测。独立 CLI 与日常面板默认端口均为 `7656`。独立 CLI 用 Ctrl+C 退出；日常面板选择停止或返回前会提醒保存网页输入，退出后停止自己托管的服务，不接管其它服务。
@@ -30,7 +30,7 @@ python Tools/progress/workbench_server.py --root LaTeX_Notes --port 7656 --no-br
 
 启动、读取、保存、报告和界面都不使用旧 JSON 或 legacy 归档，启动面板与编辑页也没有迁移或认领按钮。逐书许可属本地配置，不随代码分发，也不写入公开库。
 
-配置使用临时文件 fsync 及原子替换，配置与临时文件均 gitignore；损坏配置不自动覆盖。运行期间须先停止服务再修改配置，配置只在下次显式启动生效。隔离测试位于 `Tools/progress/tests/test_gt_daily.py`，覆盖 GT runtime/review/summary、三类 409、永久 ID 替换拒绝及多书写端点（含恢复）拒绝；默认只读原测试保留。
+配置使用临时文件 fsync 及原子替换，配置与临时文件均 gitignore；损坏配置不自动覆盖。运行期间须先停止服务再修改配置，配置只在下次显式启动生效。隔离测试位于 `WorkingTools/progress/tests/test_gt_daily.py`，覆盖 GT runtime/review/summary、三类 409、永久 ID 替换拒绝及多书写端点（含恢复）拒绝；默认只读原测试保留。
 
 ## 日常外部编辑、重读与源码提示
 
@@ -61,7 +61,7 @@ POST `/open` 精确字段book/unit/confirm=true，沿用CSRF及Host/Origin；另
 若已明确授权调起编辑器，可另开独立只读服务（不停止7655/7656、不添加写权限；示例端口须空闲）：
 
 ```text
-python Tools/progress/workbench_server.py --root <书架目录> --port 7657 --no-browser --allow-open --texstudio <TeXstudio可执行文件路径>
+python WorkingTools/progress/workbench_server.py --root <书架目录> --port 7657 --no-browser --allow-open --texstudio <TeXstudio可执行文件路径>
 ```
 
 打开该服务控制台打印的回环地址，再选择审核单位并确认打开。`--allow-open`只授权调起程序；工作台仍只读，但不限制用户在TeXstudio中自行编辑。总面板选项4的默认权限保持不变。
@@ -88,10 +88,10 @@ python Tools/progress/workbench_server.py --root <书架目录> --port 7657 --no
 保存有持久文件 OS advisory 书锁（Windows msvcrt.locking / POSIX fcntl.flock，解锁关闭句柄而不删除锁文件）、完整 SHA256 条件检查、时间/UUID 不覆盖备份、临时文件 fsync、原子替换和读后核对。失败 tmp 留证，不删除；旧 mkdir 锁目录保持不动。任何异常不返回成功；读后核对失败可能已经更改目标，应重新读取并选择备份恢复。陈旧或他人锁不自动删除。备份目录不是抗恶意篡改存储；本地有写权限者及不遵守书锁的编辑器不在协作锁保证范围内。
 
 ```text
-python Tools/progress/workbench_store.py --help
-python Tools/progress/workbench_store.py --root <隔离root> --book <书目录> init
-python Tools/progress/workbench_store.py --root <隔离root> --book <书目录> review C05/S02
-python Tools/progress/workbench_store.py --root <隔离root> --book <书目录> patch-review C05/S02 --patch '{"body":"进行中"}' --expected <完整SHA256>
+python WorkingTools/progress/workbench_store.py --help
+python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> init
+python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> review C05/S02
+python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> patch-review C05/S02 --patch '{"body":"进行中"}' --expected <完整SHA256>
 ```
 
 保存模块不提供 TeX 编辑接口；HTTP/UI 由下述独立服务提供。初始化须显式操作；旧数据迁移已退役，不能执行。
@@ -101,8 +101,8 @@ python Tools/progress/workbench_store.py --root <隔离root> --book <书目录> 
 `workbench_server.py` + `workbench_editor.html` 自带 HTTP 与保存逻辑。默认只读；`--allow-write` 与重复 `--write-book <已登记目录名>` 同时指定才授权该书，初始化还需网页明确确认。是否可保存由当前启动许可决定，未初始化书不会因读取而自动初始化。
 
 ```text
-python Tools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser
-python Tools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser --allow-write --write-book Book
+python WorkingTools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser
+python WorkingTools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser --allow-write --write-book Book
 ```
 
 仅绑定127.0.0.1；退出仅CLI中断，无网页关闭接口。GET `/data` 实时只读扫描而不保存快照；GET `/review?book=&unit=`、`/runtime?book=`、`/summary?book=&scope=`、`/backups?book=`。POST `/init`、`/patch-review`、`/patch-runtime`、`/create-summaries`、`/patch-summary`、`/restore` 接收精确JSON字段；init/create/restore要求confirm=true，补丁/恢复要求expected完整SHA256，runtime额外要求revision。400输入、403授权、409冲突、500持久化或读取失败。
@@ -116,7 +116,7 @@ HTTP/UI 验收应覆盖默认只读、显式许可、版本冲突和保存失败
 可启动完整隔离交互演示（fixture Book 已初始化，Other 不在白名单；并非真实八书）：
 
 ```text
-python Tools/progress/workbench_server.py --root <隔离fixture书架目录> --port 7655 --no-browser --allow-write --write-book Book
+python WorkingTools/progress/workbench_server.py --root <隔离fixture书架目录> --port 7655 --no-browser --allow-write --write-book Book
 ```
 
 浏览器打开控制台打印的回环地址，结束用 Ctrl+C。只读演示把 root 改为同目录下的 `readonly` 并去掉 allow-write / write-book。不要直接双击 `editor.html` 冒充在线保存；本工具不提供静态假保存页面。

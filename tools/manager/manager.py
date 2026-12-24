@@ -28,7 +28,7 @@ CONF_NAME = "manager.conf"
 # 批量提交时「回车」采用的默认提交说明，与 commit.py 的取值保持一致
 DEFAULT_MSG = "更新笔记"
 
-# 本脚本在 <Tools>/manager/ 下，向上两级即工作区根
+# 本脚本在 <WorkingTools>/manager/ 下，向上两级即工作区根
 TOOL_DIR = Path(__file__).resolve().parent        # <程序目录>/tools/manager/
 TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -246,7 +246,7 @@ def zone_repos(zpath):
     """区域内的仓库列表。
 
     除了「其下有 .git 的子目录」，还要看**该目录自身**是不是仓库 ——
-    工具区（Tools/）本身就是仓库，没有夹一层子目录。
+    工具区（WorkingTools/）本身就是仓库，没有夹一层子目录。
     """
     out = []
     if (zpath / ".git").is_dir():

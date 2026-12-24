@@ -12,7 +12,7 @@ python note_tools.py
 
 ## 笔记清单
 
-笔记根目录优先取 `manager/manager.conf` 的 `root`（支持环境变量），没有配置或目录不存在时退回工作区下的 `LaTeX_Notes`。
+笔记根目录优先取 `manager/manager.conf` 的 `root`（支持环境变量），没有配置或目录不存在时退回工作区下的 `Learning/LaTeXNotes`。
 
 列为可选的笔记须满足：子目录、含 `main.tex`、名字不以 `.` 或 `_` 开头、不含 `Archieved`、且不在 `manager.conf` 的 `ignore` 名单里。每本后面标出 `git status --porcelain` 的条目数，用于看有没有未提交改动。
 

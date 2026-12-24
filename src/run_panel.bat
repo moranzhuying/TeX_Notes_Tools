@@ -1,7 +1,7 @@
 @echo off
 rem Open the tools panel from source (development entry).
 rem Prefers the packaged exe first, then the tool venv, then PATH python.
-rem Layout: Tools\LaTeX-Toolbox.exe  +  Tools\src\ (scripts, this file).
+rem Layout: WorkingTools\LaTeX-Toolbox.exe  +  WorkingTools\src\ (scripts, this file).
 rem NOTE: keep this file CRLF. cmd.exe mis-parses multi-line if-blocks in LF files.
 setlocal
 set "ROOT=%~dp0.."

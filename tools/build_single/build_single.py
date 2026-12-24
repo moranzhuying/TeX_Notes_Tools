@@ -7,9 +7,9 @@ tmp/build/single/<book>-<chapter>/main.tex，再以书仓库根为工作目录�
 不改动仓库内的任何文件，产物全部落在构建目录。
 
 用法：
-    python -X utf8 Tools/tools/build_single/build_single.py Algebraic_Topology --list
-    python -X utf8 Tools/tools/build_single/build_single.py Algebraic_Topology --chapter 1_Coverings
-    python -X utf8 Tools/tools/build_single/build_single.py Algebra --chapter 5_Algebraic_Structure --passes 2
+    python -X utf8 WorkingTools/tools/build_single/build_single.py Algebraic_Topology --list
+    python -X utf8 WorkingTools/tools/build_single/build_single.py Algebraic_Topology --chapter 1_Coverings
+    python -X utf8 WorkingTools/tools/build_single/build_single.py Algebra --chapter 5_Algebraic_Structure --passes 2
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-NOTES = ROOT / "LaTeX_Notes"
+NOTES = ROOT / "Learning/LaTeXNotes"
 DEFAULT_ENGINE = r"C:\texlive\2025\bin\windows\xelatex.exe"
 
 INPUT_RE = re.compile(r"^\s*\\input\{(?:\./)?Content/([^/}]+)/index(?:\.tex)?\}\s*(?:%.*)?$")
@@ -90,7 +90,7 @@ def build_wrapper(preamble, ch):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="只读的单章隔离编译（不修改仓库文件）")
-    ap.add_argument("book", help="LaTeX_Notes 下的书目录名，或书仓库的路径")
+    ap.add_argument("book", help="Learning/LaTeXNotes 下的书目录名，或书仓库的路径")
     ap.add_argument("--chapter", help="章目录名或唯一子串（Content 下一级目录）")
     ap.add_argument("--list", action="store_true", help="只列出 main.tex 接入的章，不编译")
     ap.add_argument("--passes", type=int, default=2, help="XeLaTeX 轮数（默认 2）")

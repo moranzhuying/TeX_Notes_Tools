@@ -13,7 +13,7 @@ TESTS = Path(__file__).parent
 
 def hashes():
     return {str(p.relative_to(WS)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in (WS / 'LaTeX_Notes').rglob('*') if p.is_file()}
+            for p in (WS / 'Learning/LaTeXNotes').rglob('*') if p.is_file()}
 
 before = hashes()
 (OUT / 'source_before.json').write_text(json.dumps(before,ensure_ascii=False),encoding='utf-8')

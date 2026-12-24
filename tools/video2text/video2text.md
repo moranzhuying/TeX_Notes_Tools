@@ -211,11 +211,11 @@ video2text/
     └── transcripts/         转写产物
 ```
 
-`_data/` 与本机 `.conf` 均在 `Tools/.gitignore` 中排除：模型体积大、
+`_data/` 与本机 `.conf` 均在 `WorkingTools/.gitignore` 中排除：模型体积大、
 cookie 含登录凭证、profile 含浏览数据，都不应进入版本库。
 
 ## 离线回归
 
-从工作区根运行 `python -m unittest discover -s Tools/video2text -p "test_*.py" -v`。测试使用临时目录与模拟元信息，不下载视频、不加载模型、不读取登录凭据。
+从工作区根运行 `python -m unittest discover -s WorkingTools/video2text -p "test_*.py" -v`。测试使用临时目录与模拟元信息，不下载视频、不加载模型、不读取登录凭据。
 
 增量边界：已成功且本地产物哈希一致的同 cid 不会再次探测远端字幕是否改版；要重新取字幕请用 `--force`。匿名公开元信息接口可能受风控或网络限制；发现失败时保留已有状态与产物，不把未完整发现的合集记为成功。

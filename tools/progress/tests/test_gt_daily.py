@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'Tools/src/progress'))
+sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
 import workbench_launcher as wb
 import workbench_readonly as ro
 import workbench_store as st
@@ -34,7 +34,7 @@ class GTTests(unittest.TestCase):
         for name in files:
             target = cls.source / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(WS / 'LaTeX_Notes/General_Topology' / name, target)
+            shutil.copyfile(WS / 'Learning/LaTeXNotes/General_Topology' / name, target)
         (cls.source / unit['binding_provenance']['path']).write_text('| 目编号 | TeX | 资料目录 |\n| --- | --- | --- |\n' + ''.join('| '+u['display_id']+' | '+u['tex_path']+' | '+u['materials_path']+' |\n' for u in units), encoding='utf-8')
 
     def setUp(self):
