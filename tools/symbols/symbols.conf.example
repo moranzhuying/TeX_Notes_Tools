@@ -6,7 +6,7 @@
 root = D:\你的笔记目录
 
 # 符号来源（模板的 preamble/macros.tex）：刷新补全与回填均以它为基准
-template = D:\你的模板目录\笔记写作\preamble/macros.tex
+template = D:\你的模板目录\Math-Note\preamble\macros.tex
 
 # TeXStudio 补全文件（留空或删除则用默认位置）
 cwl = %APPDATA%\texstudio\completion\user\custom.cwl

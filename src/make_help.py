@@ -388,7 +388,7 @@ add(
     caption="操作下拉决定这一趟做什么；「真正写入」不勾就只出清单。",
     when=[
         "在某一本书里新加了 <code>\\newcommand</code>，想合并回模板，让以后新建的笔记都能用。",
-        "模板新增了符号，要同步分发到已有各本笔记的 <code>structure.sty</code>。",
+        "模板新增了符号，要同步分发到已有各本笔记的 <code>preamble/macros.tex</code>。",
         "TeXStudio 里新符号显示为「未知命令」，需要刷新 <code>custom.cwl</code>。",
         "某个记号名想改或想删，又不想在 10 个文件里手工找。",
     ],
@@ -416,7 +416,7 @@ python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" -
         ("目录结构快照", "<code>notes_tree.json</code>（同一目录）"),
         ("TeXStudio 补全", "<code>%APPDATA%\\texstudio\\completion\\user\\custom.cwl</code>"),
     ],
-    warn="回填会修改模板的 <code>structure.sty</code>。模板是唯一真源，工具会在写之前留一份可回滚的备份；"
+    warn="回填会修改模板的 <code>preamble/macros.tex</code>。模板是唯一真源，工具会在写之前留一份可回滚的备份；"
          "但备份不是版本控制，改坏了请用 <code>git diff</code> 检查再决定。",
     qa=[
         ("只预览时显示「将新增 3 个符号」，勾了写入却没生效？",
@@ -425,7 +425,7 @@ python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" -
          "<code>\\newcommand{\\x}[2]{%</code> 这种换行续写的写法，旧版本只认首行。现在整段解析，"
          "若仍报错，多半是续行里有未转义的 <code>%</code> 或括号不配对。"),
         ("分发后编译报 undefined control sequence",
-         "说明笔记的 <code>structure.sty</code> 里没有这个宏。常见原因是分发时该书的文件被 TeX 占用（编译中），"
+         "说明笔记的 <code>preamble/macros.tex</code> 里没有这个宏。常见原因是分发时该书的文件被 TeX 占用（编译中），"
          "写入失败但没报出来。关掉编辑器再分发一次。"),
         ("TeXStudio 里还是提示未知命令",
          "补全文件路径可能不是这个 TeXStudio 用的那份。看工具输出里显示的 cwl 路径，与 TeXStudio 的"
@@ -532,7 +532,7 @@ python tools/new_note/new_note.py --name General_Topology --abbreviation GT \\
          "只允许字母开头，后面可跟字母、数字、下划线、连字符。中文名要先转成英文（GitHub 仓库名同样限制）。"),
         ("大纲里写了 <code>\\input{...}</code>，为什么生成时被跳过？",
          "工具会判重：同一文件已在别处 import 就不再插入。若确实要插两次，先在 md 里删掉重复项。"),
-        ("建完编译报错，说 structure.sty 找不到",
+        ("建完编译报错，说 preamble/macros.tex 找不到",
          "模板目录选错了，或模板被移动。检查表单里的「模板目录」，或看 <code>Learning/LaTeXTemplate/Math-Note/</code> 是否存在。"),
         ("能不能不建 git 仓库，只建目录？",
          "可以手工复制模板，但会丢掉钩子安装与标题转义。建议还是走工具。"),
@@ -621,7 +621,7 @@ add(
 python tools/note_tools/note_tools.py --note General_Topology --action intro-summary --scope both
 python tools/note_tools/note_tools.py --note General_Topology --action exercise""",
     data=[
-        ("改的文件", "该笔记目录下的 <code>index.tex</code> / <code>main.tex</code> / <code>structure.sty</code>"),
+        ("改的文件", "该笔记目录下的 <code>index.tex</code> / <code>main.tex</code> / <code>preamble/macros.tex</code>"),
         ("读的配置", "<code>manager.conf</code>"),
     ],
     warn="补导引与小结会插入 <code>\\section*</code> 与 <code>\\unnumberedsection</code> 骨架。按项目约定，"
@@ -654,7 +654,7 @@ add(
         "换机器前想瘦身，但不想误删笔记正文。",
     ],
     steps=[
-        "选扫描区域（整个工作区 / Learning/LaTeXNotes / Template / WorkingTools）。",
+        "选扫描区域（整个工作区 / Learning/LaTeXNotes / Learning/LaTeXTemplate / WorkingTools）。",
         "先不勾「真正删除」，执行，看清单。",
         "确认清单里没有想留的东西，再勾「真正删除」执行一次。",
     ],
@@ -705,7 +705,7 @@ add(
         "要修就先按提示改；规范副本问题可以直接用工具 14 同步。",
     ],
     fields=[
-        ("检查区域", "整个工作区 / Learning/LaTeXNotes / Template / WorkingTools。"),
+        ("检查区域", "整个工作区 / Learning/LaTeXNotes / Learning/LaTeXTemplate / WorkingTools。"),
     ],
     cli_more="python tools/repo_check/repo_check.py --area all",
     data=[

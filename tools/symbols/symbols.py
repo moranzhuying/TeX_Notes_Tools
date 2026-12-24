@@ -10,7 +10,7 @@ symbols.py — 笔记符号管理面板（交互式）
                                       只更新有差异的部分
     2. 显示子文件夹结构           按英文名排序并编号，输入编号（可多选）查看结构详情
     3. 提取各子文件夹的符号       收集子文件夹中模板没有的新符号，记入提取档案
-    4. 回填提取的符号             先写入 structure.sty，再刷新 custom.cwl
+    4. 回填提取的符号             先写入 preamble/macros.tex，再刷新 custom.cwl
     5. 检验并管理符号             检验各笔记正文的引用情况（统计含符号源笔记本身）；
                                   可删除任意现有符号（仍被正文或符号库内部引用的
                                   先警告），也可就地修改符号的定义 / 参数说明 / 注释
@@ -209,10 +209,10 @@ def save_config(cfg, conf_path):
         "# 每行格式：键 = 值  以 # 或 ; 开头的行是注释",
         "# 本文件含绝对路径，不要提交到公开仓库",
         "",
-        "# 笔记根目录：其下每个含 structure.sty 的子目录都被视为一本笔记",
+        "# 笔记根目录：其下每个含 preamble/macros.tex 的子目录都被视为一本笔记",
         f"root = {cfg.get('root', '')}",
         "",
-        "# 符号来源（模板的 structure.sty）",
+        "# 符号来源（模板的 preamble/macros.tex）",
         f"template = {cfg.get('template', '')}",
         "",
         "# TeXStudio 补全文件（支持 %APPDATA% 等环境变量）",
@@ -1123,7 +1123,7 @@ def action_show_folder(ctx):
         return
     print(f"  笔记根目录：{ctx['root']}")
     for i, d in enumerate(folders, 1):
-        tag = "笔记" if (d / "structure.sty").is_file() else "非笔记"
+        tag = "笔记" if symbol_file(d).is_file() else "非笔记"
         print(f"    【{i}】{d.name}    [{tag}]")
 
     try:
@@ -1173,7 +1173,7 @@ def action_extract(ctx):
 
 
 def action_backfill(ctx):
-    """3. 回填提取的符号：先 structure.sty，再 custom.cwl。"""
+    """3. 回填提取的符号：先 preamble/macros.tex，再 custom.cwl。"""
     print("\n[4] 回填提取的符号")
     data, path = load_extract()
     pending = {note: days for note, days in data.items() if any(days.values())}
@@ -1218,7 +1218,7 @@ def action_backfill(ctx):
         if not ok:
             print("  ! 模板结构异常，已中止。")
             return
-        print(f"  已写入模板 structure.sty：新增 {len(new_lines)} 个，"
+        print(f"  已写入模板 preamble/macros.tex：新增 {len(new_lines)} 个，"
               f"补注来源 {len(replace_map)} 个")
         notes = find_notes(ctx["root"], ctx["template"])
         n = distribute(ctx["template"], notes, quiet=False)
@@ -1596,7 +1596,7 @@ def _write_symbol(ctx, name, definition, comment, overwrite, section, where):
     print(f"  已写入模板 [模块 VI]：{where}")
     print(f"    {line}")
     n = distribute(ctx["template"], notes, quiet=True)
-    print(f"  已同步到 {n} 个子文件夹的 structure.sty")
+    print(f"  已同步到 {n} 个子文件夹的 preamble/macros.tex")
     refresh_cwl(ctx["template"], ctx["cwl"])
     print("  提示：重启 TeXStudio 后即可补全（编辑器只在启动时读取补全文件）。")
 
@@ -1650,7 +1650,7 @@ def show_panel(ctx):
     print("  1. 设置笔记文件夹并扫描目录结构（记录结构，只更新有差异的部分）")
     print("  2. 显示子文件夹结构（按英文名排序编号，可多选查看）")
     print("  3. 提取各子文件夹的符号")
-    print("  4. 回填提取的符号（先 structure.sty，再 custom.cwl）")
+    print("  4. 回填提取的符号（先 preamble/macros.tex，再 custom.cwl）")
     print("  5. 检验并管理符号（看引用情况，删除或修改任意符号）")
     print("  6. 引入新的记号（选归属子段，自动刷新补全）")
     print("  7. 退出")
@@ -1812,7 +1812,7 @@ def main():
                         help="引入新记号时覆盖已有同名定义")
     parser.add_argument("--write", action="store_true", help="真正写入（默认仅预览）")
     parser.add_argument("--root", default=None, help="笔记根目录")
-    parser.add_argument("--template", default=None, help="符号来源 structure.sty")
+    parser.add_argument("--template", default=None, help="符号来源 preamble/macros.tex")
     parser.add_argument("--cwl-path", default=None, help="TeXStudio 补全文件路径")
     args = parser.parse_args()
 
@@ -1829,7 +1829,7 @@ def main():
     cwl = resolve_cwl(args.cwl_path, cfg)
 
     if template is None or not template.is_file():
-        print("找不到符号来源 structure.sty。")
+        print("找不到符号来源 preamble/macros.tex。")
         print("请在 symbols.conf 中设置 template，或用 --template 指定。")
         return 1
 

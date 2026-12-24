@@ -118,8 +118,8 @@ def check_limits(root: Path, rep: Report) -> None:
                 f"{p.relative_to(root).as_posix()} {n} 字符 / 上限 {cap}")
 
 
-# ---------- 3 structure.sty 分组 ----------
-#: `structure.sty` 全量同步只适用于「十一本数学笔记 + Learning/LaTeXTemplate/Math-Note」共 12 份。
+# ---------- 3 preamble 分组 ----------
+#: `preamble/` 全量同步只适用于「十一本数学笔记 + Learning/LaTeXTemplate/Math-Note」共 12 份。
 #: Beamer、Math-Article-Writing 及其副本 `Daily_Memo` 是分叉版本，不参与同步，
 #: 所以这里按「同源主组是否恰好覆盖笔记集 + Math-Note」判，不写死总份数——
 #: 新增模板副本不该让检查失败。
@@ -434,7 +434,7 @@ def build_fixture(root: Path) -> None:
     (root / ".workbuddy/memory/MEMORY.md").write_text("短记忆", encoding="utf-8")
     (root / "AGENTS.md").write_text("规则", encoding="utf-8")
 
-    # 十一本笔记（有 Materials、有 .git），各一份同源 structure.sty
+    # 十一本笔记（有 Materials、有 .git），各一份同源 preamble/macros.tex
     notes = []
     for i in range(10):
         b = root / f"Learning/LaTeXNotes/B{i:02d}"

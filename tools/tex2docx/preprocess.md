@@ -27,8 +27,8 @@ python preprocess.py main.tex --pandoc out.docx
 # 套学校 Word 模板的样式（推荐）
 python preprocess.py main.tex --pandoc out.docx --reference-doc 学校模板.docx
 
-# sty 不在同目录时显式指定
-python preprocess.py main.tex --sty ../structure.sty -o main_flat.tex
+# 显式指定定义文件（默认自动读同目录 preamble/*.tex，回落 structure.sty）
+python preprocess.py main.tex --sty preamble/macros.tex -o main_flat.tex
 ```
 
 转 docx 时如果图片报找不到，加 `--resource-path`：
@@ -40,7 +40,7 @@ pandoc main_flat.tex -o out.docx --resource-path="论文目录"
 ## 它做了什么
 
 1. **递归展开 `\input` / `\include`**：路径以主文件目录为基准，和 LaTeX 编译一致。
-2. **解析 `structure.sty`**：读 `\newcommand` 拿无参宏，反复替换直到收敛（`\N` → `\mathbb{N}` 这类链式定义也能展开）。
+2. **解析导言文件**：读 `preamble/*.tex`（旧布局为 `structure.sty`）中的 `\newcommand` 拿无参宏，反复替换直到收敛（`\N` → `\mathbb{N}` 这类链式定义也能展开）。
 3. **定理环境按节编号**：读 `\newtcbtheorem` 拿环境名与中文名，输出 `**定理 1.1（谱定理）**`，同时记下 label → 编号。
 4. **交叉引用静态化**：`\cref`/`\Cref`/`\autoref` → `\ref`，再把能查到的 `\ref` 直接换成编号。查不到的（图、表）原样留给 Pandoc。
 5. **清理 Pandoc 不认的命令**：`\medskip`、`\hfill`、`\vspace`、`\addcontentsline`、`multicols` 等。

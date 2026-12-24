@@ -6,14 +6,14 @@ Pandoc 在数学论文上的四个失手点：
   2. 定理的交叉引用 —— Pandoc 只给 section/figure/table 编号，
      定理上的 \\label 会被丢弃，\\ref 于是退化成裸标签
   3. cleveref 的 \\cref/\\Cref —— 同上
-  4. structure.sty 的自定义宏 —— 原样留成文本
+  4. preamble/*.tex 或 structure.sty 的自定义宏 —— 原样留成文本
 
 本脚本的策略：定理按节编号（1.1、1.2…）写成静态文本，并把 label 收集起来，
 把 \\ref 直接替换成编号。这样 Word 里的引用是死文本，但内容对、不会再出乱码。
 
 用法：
   python preprocess.py main.tex -o main_flat.tex
-  python preprocess.py main.tex --sty structure.sty -o main_flat.tex
+  python preprocess.py main.tex --sty preamble/macros.tex -o main_flat.tex
   python preprocess.py main.tex --pandoc out.docx --reference-doc 学校模板.docx
 
 只依赖标准库。中间产物是纯文本 .tex，可人工复核后再手动跑 pandoc。
@@ -266,25 +266,39 @@ def main():
     ap = argparse.ArgumentParser(description="LaTeX -> Word 预处理")
     ap.add_argument("tex", help="主 tex 文件")
     ap.add_argument("-o", "--output", help="输出的中间 tex（默认 <名字>_flat.tex）")
-    ap.add_argument("--sty", help="structure.sty 路径（默认找同目录）")
+    ap.add_argument("--sty", help="符号/环境定义文件（默认读同目录 preamble/*.tex，回落 structure.sty）")
     ap.add_argument("--pandoc", metavar="DOCX", help="预处理后直接跑 pandoc 出 docx")
     ap.add_argument("--reference-doc", help="套用 Word 模板样式")
     args = ap.parse_args()
 
     base = os.path.dirname(os.path.abspath(args.tex))
-    sty_path = args.sty or os.path.join(base, "structure.sty")
+    if args.sty:
+        sty_paths = [args.sty]
+    else:
+        pdir = os.path.join(base, "preamble")
+        if os.path.isdir(pdir):
+            sty_paths = [os.path.join(pdir, n) for n in sorted(os.listdir(pdir))
+                         if n.endswith(".tex")]
+        else:
+            sty_paths = [os.path.join(base, "structure.sty")]
+    sty_paths = [p for p in sty_paths if os.path.exists(p)]
 
     macro_defs, skipped = {}, []
     thm_envs, box_envs = {}, {}
-    if os.path.exists(sty_path):
-        sty_text = open(sty_path, encoding="utf-8").read()
-        macro_defs, skipped = parse_macros(sty_text)
-        thm_envs, box_envs = collect_envs(sty_text)
+    if sty_paths:
+        for sty_path in sty_paths:
+            sty_text = open(sty_path, encoding="utf-8").read()
+            md, sk = parse_macros(sty_text)
+            te, be = collect_envs(sty_text)
+            macro_defs.update(md)
+            skipped.extend(sk)
+            thm_envs.update(te)
+            box_envs.update(be)
         print(f"宏解析：{len(macro_defs)} 个可展开，{len(skipped)} 个跳过（带参/复杂）")
         print(f"定理环境：{len(thm_envs)} 个带编号，{len(box_envs)} 个盒子 -> "
               + " ".join(f"{k}={v}" for k, v in list(thm_envs.items())[:5]) + " …")
     else:
-        print(f"[警告] 没找到 {sty_path}，跳过宏展开与定理转换", file=sys.stderr)
+        print(f"[警告] 没找到 preamble/*.tex 或 {base}/structure.sty，跳过宏展开与定理转换", file=sys.stderr)
 
     text = strip_preamble(flatten_inputs(args.tex))
 

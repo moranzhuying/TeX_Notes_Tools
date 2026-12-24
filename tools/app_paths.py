@@ -12,7 +12,7 @@
     工作区由 `config.json` 指定。
 
 判定顺序：环境变量 `LATEX_TOOLBOX_PORTABLE` → 程序目录下的 `portable.flag`
-→ 程序目录的父级是否像个工作区（有 `Learning/LaTeXNotes` 或 `Template`）。
+→ 程序目录的父级是否像个工作区（有 `Learning/LaTeXNotes` 或 `Learning/LaTeXTemplate`）。
 读配置不会反过来影响这个判定，避免自引用。
 
 本模块不 import 任何工具代码：18 个工具都从它取路径，它自己必须最轻。

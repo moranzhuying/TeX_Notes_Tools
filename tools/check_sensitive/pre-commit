@@ -2,16 +2,14 @@
 # 提交前把关：拦截本机信息（用户名 / 本机路径 / 专有词）
 #
 # 由工具仓库的 check_sensitive/check_sensitive.py 提供。本钩子不含任何本机绝对路径，
-# 靠「相对位置 + 通配」找脚本，所以工具目录改名、挪窝都不用重装：
-#   1) 仓库根目录下摆着 check_sensitive.py
-#   2) 仓库根目录下的一级/两级子目录（工具仓库自身：Tools/tools/check_sensitive/…）
-#   3) ../Tools/*/… 与 ../Tools/*/*/…（仓库与 Tools 平级；后者是 tools/ 布局）
-#   4) ../../Tools/*/… 与 ../../Tools/*/*/…（笔记仓库、模板：LaTeX_Notes/<笔记>）
-# 两种写法都留着，脚本摆在 Tools/<名>/ 还是 Tools/tools/<名>/ 都能找到。
+# 靠「相对位置 + 向上查找」找脚本，所以工具目录改名、笔记挪进 Learning/ 都不用重装：
+#   1) 仓库根目录下或一级/两级子目录里摆着 check_sensitive.py
+#   2) 从仓库根开始逐级向上，找 <祖先>/WorkingTools/tools/check_sensitive/check_sensitive.py
+#      （兼容旧目录名 <祖先>/Tools/tools/… 与 <祖先>/Tools/…）
 # 词表来自沿途的 .sensitive-words.txt（脚本会逐级向上收集合并）。
 #
 # 装法（每个仓库一次）：
-#   cp Tools/tools/check_sensitive/pre-commit <仓库>/.git/hooks/pre-commit
+#   cp WorkingTools/tools/check_sensitive/pre-commit <仓库>/.git/hooks/pre-commit
 #   chmod +x <仓库>/.git/hooks/pre-commit
 # 卸载：删掉该文件即可。临时跳过单次检查：git commit --no-verify
 
@@ -20,16 +18,29 @@ REPO=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 SCRIPT=""
 for CAND in "$REPO/check_sensitive.py" \
             "$REPO"/*/check_sensitive.py \
-            "$REPO"/*/*/check_sensitive.py \
-            "$REPO"/../Tools/*/check_sensitive.py \
-            "$REPO"/../Tools/*/*/check_sensitive.py \
-            "$REPO"/../../Tools/*/check_sensitive.py \
-            "$REPO"/../../Tools/*/*/check_sensitive.py; do
+            "$REPO"/*/*/check_sensitive.py; do
     if [ -f "$CAND" ]; then
         SCRIPT="$CAND"
         break
     fi
 done
+
+if [ -z "$SCRIPT" ]; then
+    ROOT="$REPO"
+    while [ -n "$ROOT" ]; do
+        for CAND in "$ROOT/WorkingTools/tools/check_sensitive/check_sensitive.py" \
+                    "$ROOT/Tools/tools/check_sensitive/check_sensitive.py" \
+                    "$ROOT/Tools/check_sensitive/check_sensitive.py"; do
+            if [ -f "$CAND" ]; then
+                SCRIPT="$CAND"
+                break 2
+            fi
+        done
+        PARENT=$(dirname "$ROOT")
+        [ "$PARENT" = "$ROOT" ] && break
+        ROOT="$PARENT"
+    done
+fi
 
 # 找不到脚本就放行 —— 绝不让检查本身阻断提交
 [ -z "$SCRIPT" ] && exit 0

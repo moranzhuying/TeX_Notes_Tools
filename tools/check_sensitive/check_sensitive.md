@@ -47,16 +47,15 @@ python check_sensitive.py --dir <路径>   # 扫指定目录，非 git 目录也
 安装（每个仓库一次）：
 
 ```bash
-cp WorkingTools/check_sensitive/pre-commit <仓库>/.git/hooks/pre-commit
+cp WorkingTools/tools/check_sensitive/pre-commit <仓库>/.git/hooks/pre-commit
 chmod +x <仓库>/.git/hooks/pre-commit
 ```
 
 钩子按下列顺序找脚本，命中即用：
 
 1. `<仓库根>/check_sensitive.py`
-2. `<仓库根>/*/check_sensitive.py`
-3. `<仓库根>/../WorkingTools/*/check_sensitive.py`
-4. `<仓库根>/../../WorkingTools/*/check_sensitive.py`
+2. `<仓库根>/*/check_sensitive.py`、`<仓库根>/*/*/check_sensitive.py`
+3. 从仓库根逐级向上，找 `<祖先>/WorkingTools/tools/check_sensitive/check_sensitive.py`（兼容 `<祖先>/Tools/tools/…` 与 `<祖先>/Tools/…`）
 
 找不到脚本、或系统里既没有 `python` 也没有 `py` 时放行（`exit 0`）：检查本身绝不阻断提交。脚本返回非 0 时钩子以 `1` 中止提交。
 
