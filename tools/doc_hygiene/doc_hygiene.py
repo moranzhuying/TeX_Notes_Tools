@@ -50,7 +50,7 @@ PROTECTED = {"AGENTS.md", "项目规范.md"}
 BOOK_REL = ("Content/", "Materials/", "failures/", "alarm/")
 PATH_PREFIX = (".workbuddy/", "WorkingTools/", "outputs/", "Learning/LaTeXNotes/", "Learning/LaTeXTemplate/",
                "Materials/", "tmp/", "data/", "School/Exam/", "School/Thesis/",
-               "Work/TeachingDesign/", "Learning/Ref_Result/", "SkillProjects/", "Learning/SkillSurvey/",
+               "Work/TeachingDesign/", "Learning/RefResult/", "SkillProjects/",
                "Content/", "failures/")
 PLACEHOLDER = re.compile(r"[<>{}*$]|YYYY|\.\.\.|xxx|Xxx|Cxx|Sxx|Nxx")
 SENSITIVE = re.compile(r"\S×\S")

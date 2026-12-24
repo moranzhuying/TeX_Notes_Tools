@@ -41,7 +41,7 @@ TEXT_EXT = {
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "pylibs"}
 EXPECTED_PARTS = (
     "video2text", "_data", "transcripts", "_archive", "backup",
-    "SkillSurvey", "raw",
+    "raw",
 )
 
 
