@@ -39,7 +39,7 @@ python -X utf8 Tools/tools/build_single/build_single.py <书目录> --chapter <�
 | `tools/video2text/` | 视频转文字（默认字幕，可选本地转写） | `video2text.md` |
 | `tools/pdf_upright/` | PDF 横躺页面就地转正 | `pdf_upright.md` |
 | `tools/watch_notes/` | 笔记目录监测：定时提交推送与裁剪历史 | `watch_notes.md` |
-| `tools/doc_audit/` | 文档体检：规范副本、字符上限、preamble 同源组、覆盖、台账、悬空引用、日志滞后 | `doc_audit.md` |
+| `tools/doc_audit/` | 文档体检：规范副本、字符上限、preamble 同源组、覆盖、台账、悬空引用、日志滞后、record 词表、检查点格式、README 节序 | `doc_audit.md` |
 | `tools/sensitive_scan/` | 提示词守卫与敏感词全库扫描 | `README.md` |
 | `tools/doc_hygiene/` | 文档卫生：过时引用、风格、检查点积压 | `doc_hygiene.md` |
 | `tools/materials_check/` | 素材核对：图数、TOC、页眉页码、干跑对盘、判词新鲜度 | `materials_check.md` |

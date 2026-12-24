@@ -2,16 +2,19 @@
 # -*- coding: utf-8 -*-
 """doc_audit.py — 文档层体检
 
-把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。七项：
+把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。十项：
 
 1. `spec_copy`   `项目规范.md` 与 `.workbuddy/refs/REF-spec.md` 是否同一份（sha256）。
 2. `limits`      `MEMORY.md` ≤ 4000 字符、项目 `AGENTS.md` ≤ 8000 字符（注入上限）。
-3. `sty`         `preamble/` 样式组件同源组（主组 11 份 = 10 本笔记 + Math-Note；其余模板分叉）。
+3. `sty`         `preamble/` 样式组件同源组（主组 12 份 = 11 本笔记 + Math-Note；其余模板分叉）。
 4. `coverage`    README / CHANGELOG / Source / GLOSSARY / `<缩写>_Content.md` 是否每本齐全。
                  规范只写「必备」，不写计数，所以这里不比数字，只报缺哪本。
 5. `catalog`     每份 `*_Content.md` 里的 TeX 路径是否存在，条目数是否对得上 Materials 台账。
 6. `dangling`    活文档里被反引号引用的 `checkpoint-*.md` / `REF-*.md` / 相对路径文件是否存在。
 7. `lag`         `CHANGELOG.md` 落后最后一次提交的天数（> 30 天报警）。
+8. `record_fields` 每份 `Materials/**/record.md` 的 `待核对问题`、`证明位置与待补事项` 是否取规范词表。
+9. `checkpoints`  `.workbuddy/checkpoints/*.md` 是否七节齐全、≤100 行、抬头元信息合规。
+10. `readme_order` 11 本笔记 README 五节序与 Exam 八门课程 README 四节序是否合规。
 
 口径（来自本仓库三次修检查器的教训）：
   · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`；
@@ -42,6 +45,13 @@ LIMITS = {"MEMORY.md": 4000, "AGENTS.md": 8000}
 LAG_WARN = 30
 EXEMPT_WORDS = ("替代", "并入", "合并", "已删", "旧名", "改名", "归档",
                 "不是", "旧版", "不存在")
+CHECKPOINT_SECTIONS = ["目标", "状态", "验证", "决定与约束", "阻塞与未知", "关键文件", "下一步"]
+BOOK_README_SECTIONS = ["简介", "构建与提交", "项目结构", "文档", "说明与限制"]
+EXAM_README_SECTIONS = ["考试信息", "材料", "文件结构", "关联"]
+PENDING_OK = ("未检查", "无")
+PENDING_PREFIX = ("待核对：", "已裁决：")
+PROOF_OK = ("未检查", "（无）", "已复核")
+PROOF_PREFIX = ("待补：", "已回填：")
 
 
 class Report:
@@ -68,7 +78,7 @@ def books(root: Path) -> list[Path]:
     """`LaTeX_Notes/` 下的笔记仓库。
 
     判据是「有 Materials 或 Content」**且**「在自己仓库根上是 git 仓库」：
-    `LaTeX_Notes/` 下除十本笔记外还放着模板的可运行副本（`Daily_Memo` 是
+    `LaTeX_Notes/` 下除十一本笔记外还放着模板的可运行副本（`Daily_Memo` 是
     Math-Article-Writing-Template 的副本，有 Content 但无 Materials、无 `.git`），
     它不是笔记，算进分母会让规范 2.1 的覆盖检查永远对不上。
     """
@@ -109,7 +119,7 @@ def check_limits(root: Path, rep: Report) -> None:
 
 
 # ---------- 3 structure.sty 分组 ----------
-#: `structure.sty` 全量同步只适用于「十本数学笔记 + Template/Math-Note」共 11 份。
+#: `structure.sty` 全量同步只适用于「十一本数学笔记 + Template/Math-Note」共 12 份。
 #: Beamer、Math-Article-Writing 及其副本 `Daily_Memo` 是分叉版本，不参与同步，
 #: 所以这里按「同源主组是否恰好覆盖笔记集 + Math-Note」判，不写死总份数——
 #: 新增模板副本不该让检查失败。
@@ -323,6 +333,91 @@ def check_lag(root: Path, rep: Report) -> None:
     rep.add("PASS", "lag", f"比对 {len(rows)} 个仓库，最大滞后 {worst[1]:.0f} 天（{worst[0]}）")
 
 
+# ---------- 8 record.md 状态词表 ----------
+def check_record_fields(root: Path, rep: Report) -> None:
+    pat_pending = re.compile(r"^- 待核对问题：\s*(.*)$", re.M)
+    pat_proof = re.compile(r"^- 证明位置与待补事项：\s*(.*)$", re.M)
+    records = sorted((root / "LaTeX_Notes").glob("*/Materials/**/record.md"))
+    bad = []
+    for p in records:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for field, pat, exact, prefix in (
+            ("待核对问题", pat_pending, PENDING_OK, PENDING_PREFIX),
+            ("证明位置与待补事项", pat_proof, PROOF_OK, PROOF_PREFIX),
+        ):
+            m = pat.search(text)
+            if not m:
+                bad.append(f"{p.relative_to(root).as_posix()} 缺 {field}")
+                continue
+            v = m.group(1).strip()
+            if v not in exact and not v.startswith(prefix):
+                bad.append(f"{p.relative_to(root).as_posix()} {field}={v[:30]}")
+    if not records:
+        rep.add("PASS", "record_fields", "没有 record.md，跳过")
+        return
+    rep.add("PASS" if not bad else "FAIL", "record_fields",
+            f"扫描 {len(records)} 份 record.md，违规 {len(bad)}"
+            + ("" if not bad else "：" + "；".join(bad[:3])))
+
+
+# ---------- 9 检查点格式 ----------
+def check_checkpoints(root: Path, rep: Report) -> None:
+    files = sorted((root / ".workbuddy/checkpoints").glob("*.md"))
+    if not files:
+        rep.add("PASS", "checkpoints", "没有检查点，跳过")
+        return
+    bad = []
+    for p in files:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        if len(lines) > 100:
+            bad.append(f"{p.name} 行数 {len(lines)}>100")
+        meta = next((l for l in lines[:5] if l.startswith("> 更新：")), "")
+        if not meta or "｜ 状态：" not in meta:
+            bad.append(f"{p.name} 缺抬头元信息")
+        heads = [l[3:].strip() for l in lines if l.startswith("## ")]
+        if heads != CHECKPOINT_SECTIONS:
+            bad.append(f"{p.name} 七节不全或序错")
+    rep.add("PASS" if not bad else "FAIL", "checkpoints",
+            f"扫描 {len(files)} 份检查点，合规 {'是' if not bad else '否'}"
+            + ("" if not bad else "：" + "；".join(bad[:3])))
+
+
+# ---------- 10 README 节序 ----------
+def _h2(p: Path) -> list[str]:
+    return [l[3:].strip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
+            if l.startswith("## ")]
+
+
+def check_readme_order(root: Path, rep: Report) -> None:
+    bad = []
+    n = 0
+    for b in books(root):
+        r = b / "README.md"
+        if not r.is_file():
+            continue
+        n += 1
+        hs = _h2(r)
+        got = [h for h in hs if h in BOOK_README_SECTIONS]
+        if got != BOOK_README_SECTIONS:
+            bad.append(f"{b.name}/README.md 节序 {got}")
+    exam = root / "Exam"
+    if exam.is_dir():
+        for d in sorted(exam.iterdir()):
+            r = d / "README.md"
+            if not r.is_file():
+                continue
+            hs = _h2(r)
+            if "考试信息" not in hs:
+                continue
+            n += 1
+            got = [h for h in hs if h in EXAM_README_SECTIONS]
+            if got != EXAM_README_SECTIONS:
+                bad.append(f"Exam/{d.name}/README.md 节序 {got}")
+    rep.add("PASS" if not bad else "FAIL", "readme_order",
+            f"扫描 {n} 份 README，节序违规 {len(bad)}"
+            + ("" if not bad else "：" + "；".join(bad[:3])))
+
+
 # ---------- 自检 ----------
 def build_fixture(root: Path) -> None:
     (root / ".workbuddy/refs").mkdir(parents=True)
@@ -339,7 +434,7 @@ def build_fixture(root: Path) -> None:
     (root / ".workbuddy/memory/MEMORY.md").write_text("短记忆", encoding="utf-8")
     (root / "AGENTS.md").write_text("规则", encoding="utf-8")
 
-    # 十本笔记（有 Materials、有 .git），各一份同源 structure.sty
+    # 十一本笔记（有 Materials、有 .git），各一份同源 structure.sty
     notes = []
     for i in range(10):
         b = root / f"LaTeX_Notes/B{i:02d}"
@@ -347,9 +442,13 @@ def build_fixture(root: Path) -> None:
         (b / "Content/C01/S01").mkdir(parents=True)
         (b / "Content/C01/S01/one.tex").write_text("x", encoding="utf-8")
         (b / "Materials/C01/S01/N01/record.md").write_text(
-            "- TeX：Content/C01/S01/one.tex\n", encoding="utf-8")
-        for name in ("README.md", "CHANGELOG.md", "Source.md", "GLOSSARY.md"):
+            "- TeX：Content/C01/S01/one.tex\n- 证明位置与待补事项：未检查\n"
+            "- 待核对问题：未检查\n", encoding="utf-8")
+        for name in ("CHANGELOG.md", "Source.md", "GLOSSARY.md"):
             (b / name).write_text(f"# {name}\n", encoding="utf-8")
+        (b / "README.md").write_text(
+            "# README\n\n## 简介\nx\n\n## 构建与提交\nx\n\n## 项目结构\nx\n\n"
+            "## 文档\nx\n\n## 说明与限制\nx\n", encoding="utf-8")
         (b / "A_Content.md").write_text(
             "# 台账\n\n- C01/S01/N01：one；TeX `Content/C01/S01/one.tex`；"
             "Materials/C01/S01/N01\n", encoding="utf-8")
@@ -373,6 +472,17 @@ def build_fixture(root: Path) -> None:
     (copy / "Content").mkdir()
     (copy / "preamble").mkdir()
     (copy / "preamble/macros.tex").write_text("fork-article", encoding="utf-8")
+    # 检查点与 Exam 课程 README：供格式与节序检查
+    (root / ".workbuddy/checkpoints").mkdir(parents=True, exist_ok=True)
+    (root / ".workbuddy/checkpoints/checkpoint-fixture.md").write_text(
+        "# 检查点：fixture\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：fixture\n\n"
+        + "\n\n".join(f"## {h}\n\nx" for h in CHECKPOINT_SECTIONS) + "\n",
+        encoding="utf-8")
+    ex = root / "Exam/Course"
+    ex.mkdir(parents=True)
+    (ex / "README.md").write_text(
+        "# Course\n\n## 考试信息\nx\n\n## 材料\nx\n\n## 文件结构\nx\n\n## 关联\nx\n",
+        encoding="utf-8")
     return notes
 
 
@@ -385,6 +495,9 @@ def run_all(root: Path) -> Report:
     check_catalog(root, rep)
     check_dangling(root, rep)
     check_lag(root, rep)
+    check_record_fields(root, rep)
+    check_checkpoints(root, rep)
+    check_readme_order(root, rep)
     return rep
 
 
@@ -437,6 +550,15 @@ def self_test() -> int:
                .write_text("# README\n\n见 `checkpoint-not-exist.md`。\n", encoding="utf-8"), "dangling")
         inject("新增未入库的正文", lambda r: (r / "LaTeX_Notes/B00/Content/C01/S01/two.tex")
                .write_text("y", encoding="utf-8"), "catalog")
+        inject("record 状态词表越界", lambda r: (r / "LaTeX_Notes/B00/Materials/C01/S01/N01/record.md")
+               .write_text("- TeX：Content/C01/S01/one.tex\n- 证明位置与待补事项：未检查\n"
+                           "- 待核对问题：未检查中\n", encoding="utf-8"), "record_fields")
+        inject("检查点节数不全", lambda r: (r / ".workbuddy/checkpoints/checkpoint-bad.md")
+               .write_text("# 检查点：bad\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：x\n\n## 目标\n\nx\n",
+                           encoding="utf-8"), "checkpoints")
+        inject("README 节序错", lambda r: (r / "Exam/Course/README.md")
+               .write_text("# Course\n\n## 考试信息\nx\n\n## 文件结构\nx\n\n## 材料\nx\n\n## 关联\nx\n",
+                           encoding="utf-8"), "readme_order")
 
     print("自检", "通过" if ok else "不通过")
     return 0 if ok else 1

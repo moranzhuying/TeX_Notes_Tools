@@ -17,6 +17,9 @@ python -X utf8 Tools/tools/doc_audit/doc_audit.py
 | `catalog` | 每份 `*_Content.md` | TeX 路径都存在；正文叶子全部入清单；条数与台账比对（不等只报警） |
 | `dangling` | 活文档里的反引号引用 | `checkpoint-*.md` 在 `.workbuddy/`、`REF-*.md` 在 `refs/`（含 `~/.workbuddy/refs/`）、相对路径存在；旧档名按 `REF-checkpoint-rename.md` 映射放行 |
 | `lag` | `CHANGELOG.md` | 落后最后一次提交 ≤ 30 天 |
+| `record_fields` | `LaTeX_Notes/*/Materials/**/record.md` | `待核对问题` 取 未检查/无/待核对：…/已裁决：…；`证明位置与待补事项` 取 未检查/（无）/待补：…/已回填：…/已复核 |
+| `checkpoints` | `.workbuddy/checkpoints/*.md` | 七节齐全有序、≤100 行、抬头含「更新/状态/仓库」 |
+| `readme_order` | 11 本笔记与 Exam 八门课程 README | 笔记五节序、课程四节序 |
 
 退出码：无 `FAIL` 为 0，否则 1。`WARN` 不影响退出码。
 
