@@ -21,12 +21,15 @@ commit.py — 一键提交脚本（Python 版，Windows 可直接运行）
     --path 可重复，只提交指定路径，其余改动留在工作区。
     推送走 SSH（GitHub 443 端口已配置）。
 """
+import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -66,6 +69,9 @@ USAGE = """用法：python commit.py "<type>(<scope>): <描述>" [选项]
   --dry-run       只显示将提交的文件与说明，不实际执行
   --log           同时把描述按 type 写入 CHANGELOG.md 当天日期小节（feat→新增，fix→修复，其余→变更）
   --path 路径     只提交指定路径，可重复
+  --repo 路径     显式选择仓库根目录
+  --local         只提交到本地，不推送
+  --push-only     核查并推送当前分支至已配置的上游
   --no-lint       跳过提交信息格式校验（仅应急）
 """""
 
@@ -153,72 +159,144 @@ SENSITIVE_PATTERNS = (
 )
 
 
-def load_sensitive_words():
-    r"""收集本机专有词表。
-
-    从脚本所在目录逐级向上（最多 4 级）把沿途遇到的 .sensitive-words.txt 全部合并：
-    工作区根目录放一份通用的，某个仓库内可再放一份该仓库专属的。
-    词表文件不纳入版本控制。
-    """
-    words = []
-    d = os.path.dirname(os.path.abspath(__file__))
-    for _ in range(4):
-        f = os.path.join(d, ".sensitive-words.txt")
-        if os.path.isfile(f):
-            try:
-                with open(f, encoding="utf-8", errors="ignore") as fh:
-                    for ln in fh:
-                        ln = ln.strip()
-                        if ln and not ln.startswith("#"):
-                            words.append(ln)
-            except OSError:
-                pass
-        parent = os.path.dirname(d)
-        if parent == d:
-            break
-        d = parent
-    return words
+def sensitive_scanner():
+    for parent in Path(__file__).resolve().parents:
+        for tool_root in (parent, parent / "WorkingTools" / "tools"):
+            candidate = tool_root / "sensitive_scan" / "scan.py"
+            if candidate.is_file():
+                return candidate
+    raise ValueError("未找到项目敏感信息扫描器，操作已停止。")
 
 
-def scan_sensitive():
-    r"""扫描暂存区里**新增的行**，返回 [(文件, 类别, 片段)]。
-
-    只查新增行：被删掉的内容不会造成泄露，这样「清理本机信息」这类提交不会被误拦。
-    """
-    ok, out, err = git(["-c", "core.quotepath=false",
-                        "diff", "--cached", "--unified=0"])
+def scan_sensitive(revisions=None):
+    """通过项目扫描器检查暂存区新增文本。失败时禁止继续。"""
+    mode = ["diff", "--cached"] if revisions is None else ["log", "-p", "-m", revisions]
+    ok, out, _ = git(["-c", "core.quotepath=false", *mode,
+                      "--no-ext-diff", "--no-textconv", "--unified=0"])
     if not ok:
-        # 不能把「git 执行失败」当成「无命中」静默放行
-        print("[警告] 无法读取暂存区，本次跳过扫描：\n  %s"
-              % (err or "")[:200], file=sys.stderr)
-        return []
-    if not out:
-        return []
-    words = load_sensitive_words()
-    hits = []
-    cur = ""
-    for ln in out.splitlines():
-        if ln.startswith('+++ "b/'):
-            cur = ln[7:].rstrip('"')
-            continue
-        if ln.startswith("+++ b/"):
-            cur = ln[6:]
-            continue
-        if ln.startswith("diff --git ") or ln.startswith("@@") or ln.startswith("--- "):
-            continue
-        if not ln.startswith("+"):
-            continue
-        text = ln[1:]
-        for pat, label in SENSITIVE_PATTERNS:
-            if re.search(pat, text):
-                hits.append((cur, label, text.strip()))
-                break
-        else:
-            for w in words:
-                if w in text:
-                    hits.append((cur, "专有词「%s」" % w, text.strip()))
-                    break
-    return hits
+        raise ValueError("无法读取待发布的差异，操作已停止。")
+    additions = []
+    in_hunk = False
+    for line in out.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
+            additions.append(line[1:])
+    if not additions:
+        return 0, 0
+    table = Path(os.environ.get("SENSITIVE_TABLE_DIR") or Path.home() / ".workbuddy/sensitive").expanduser()
+    if not (table / "words.txt").is_file():
+        raise ValueError("没有可用词表，操作已停止。")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8", str(sensitive_scanner()), "--table-dir",
+             str(table), "--stdin", "--json"],
+            input="\n".join(additions), capture_output=True, encoding="utf-8",
+            creationflags=NO_WINDOW, timeout=30,
+        )
+        report = json.loads(result.stdout)
+        if not isinstance(report, dict) or not isinstance(report.get("a"), list):
+            raise ValueError
+        if result.returncode not in (0, 1) or bool(report["a"]) != bool(result.returncode):
+            raise ValueError
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ValueError("项目敏感信息扫描器未返回有效结果，操作已停止。") from exc
+    pattern_count = 0
+    for line in additions:
+        if any(re.search(pattern, line) for pattern, _ in SENSITIVE_PATTERNS):
+            pattern_count += 1
+    return len(report["a"]), pattern_count
+
+
+def confirm_scan(revisions=None):
+    try:
+        word_count, pattern_count = scan_sensitive(revisions)
+    except ValueError as error:
+        print(f"[中止] {error}", file=sys.stderr)
+        return False
+    if word_count or pattern_count:
+        print(f"[中止] 待发布差异命中词表 {word_count} 次、路径模式 {pattern_count} 行，原文已隐藏。",
+              file=sys.stderr)
+        return False
+    return True
+
+
+def scoped_paths(paths):
+    """从仓库根解释普通路径，拒绝越界和 Git 路径表达式。"""
+    root = Path.cwd().resolve()
+    result = []
+    for value in paths:
+        path = Path(value)
+        if path.is_absolute() or value.startswith(":") or any(char in value for char in "*?["):
+            raise ValueError("--path 只接受仓库根下的普通相对路径。")
+        resolved = (root / path).resolve()
+        if root not in resolved.parents or resolved.parts[len(root.parts)].lower() == ".git":
+            raise ValueError("--path 不允许指定整个仓库、仓库外路径或 .git。")
+        relative = path.as_posix()
+        if ".." in path.parts:
+            raise ValueError("--path 不允许使用父目录跳转。")
+        if relative not in result:
+            result.append(relative)
+    return result
+
+
+def staged_outside(paths):
+    if not paths:
+        return False
+    ok, outside, _ = git(["diff", "--cached", "--name-only", "--no-renames", "-z",
+                          "--", *(":(exclude,literal)" + path for path in paths)])
+    if not ok:
+        raise ValueError("无法核对已有暂存范围，操作已停止。")
+    return bool(outside)
+
+
+def push_plan():
+    ok, branch, _ = git(["symbolic-ref", "--short", "HEAD"])
+    if not ok:
+        raise ValueError("无法确定当前分支。")
+    remote_ok, remote, _ = git(["config", "--get", f"branch.{branch}.remote"])
+    merge_ok, merge, _ = git(["config", "--get", f"branch.{branch}.merge"])
+    upstream_ok, upstream, _ = git(["rev-parse", "--verify", "@{upstream}^{commit}"])
+    head_ok, head, _ = git(["rev-parse", "--verify", "HEAD^{commit}"])
+    if not (remote_ok and merge_ok and upstream_ok and head_ok and merge.startswith("refs/heads/")):
+        raise ValueError("当前分支需要一个可读取的上游分支。")
+    valid_ref, _, _ = git(["check-ref-format", merge])
+    if not valid_ref or not remote or remote.startswith("-") or remote == ".":
+        raise ValueError("上游推送目标无效。")
+    url_ok, _, _ = git(["remote", "get-url", "--push", remote])
+    if not url_ok:
+        raise ValueError("无法读取配置的远程推送目标。")
+    return remote, merge, upstream, head
+
+
+def push_checked(dry=False, yes=False):
+    try:
+        remote, ref, upstream, head = push_plan()
+    except ValueError as error:
+        print(f"[错误] {error}")
+        return False
+    print(f"推送目标 {remote}/{ref}，提交 {head[:12]}。")
+    if upstream == head:
+        print("本地分支与记录的上游相同。")
+        return True
+    if not confirm_scan(f"{upstream}..{head}"):
+        return False
+    if dry:
+        print("[预览] 已核对待推送提交，未连接远程。")
+        return True
+    if not yes:
+        try:
+            confirmed = input("执行以上推送？[y/N] ").strip().lower() in {"y", "yes"}
+        except (EOFError, KeyboardInterrupt):
+            confirmed = False
+        if not confirmed:
+            print("已取消。")
+            return True
+    ok, info = push_with_fallback(remote, ref, head)
+    print(("完成，" if ok else "[警告] ") + info)
+    return ok
 
 
 def update_changelog(path, msg, mode=None):
@@ -308,25 +386,26 @@ def diagnose(err):
     return f"推送失败：{err.splitlines()[0][:120] if err else '未知原因'}"
 
 
-def push_with_fallback():
+def push_with_fallback(remote, ref, head):
+    command = ["push", "--no-follow-tags", "--recurse-submodules=no", remote, f"{head}:{ref}"]
     """推送，失败时自动重试并尝试备选通道。返回 (是否成功, 说明)。"""
     for i, delay in enumerate([0, 3, 6]):
         if delay:
             print(f"    …等待 {delay} 秒后重试（第 {i} 次）")
             time.sleep(delay)
-        ok, _, err = git(["push"])
+        ok, _, err = git(command)
         if ok:
             return True, "已推送" if i == 0 else f"已推送（第 {i + 1} 次尝试成功）"
         last = err or "未知原因"
 
     # 备选通道：SSH 换端口（443 不通时试 22，反之亦然）
-    url = git(["remote", "get-url", "origin"])[1] or ""
+    url = git(["remote", "get-url", "--push", remote])[1] or ""
     if url.lower().startswith("git@"):
         print("    …尝试备选通道：改用 22 端口")
         env_old = os.environ.get("GIT_SSH_COMMAND")
         os.environ["GIT_SSH_COMMAND"] = "ssh -p 22 -o StrictHostKeyChecking=accept-new"
         try:
-            ok, _, err = git(["push"])
+            ok, _, err = git(command)
         finally:
             if env_old is None:
                 os.environ.pop("GIT_SSH_COMMAND", None)
@@ -354,45 +433,48 @@ def main():
     # --check：供 git 钩子（.git/hooks/pre-commit）调用，只检查不提交。
     # 必须在 chdir 之前处理：钩子触发时 cwd 是被提交的仓库，若先 chdir 到
     # WorkingTools/commit/，扫描的会是本工具集仓库的暂存区，防泄露实际失效。
-    if "--check" in argv:
-        hits = scan_sensitive()
-        if not hits:
-            return 0
-        p = sys.stderr
-        p.write("[中止] 待提交内容里有 %d 处本机信息：\n" % len(hits))
-        for path, label, text in hits[:15]:
-            p.write("  %s  [%s]\n      %s\n" % (path, label, text[:100]))
-        if len(hits) > 15:
-            p.write("  …（其余 %d 处）\n" % (len(hits) - 15))
-        p.write("\n本次提交已中止。请改掉这些内容后重新提交；\n")
-        p.write("确需强行提交可用：git commit --no-verify\n")
-        return 1
+    if argv == ["--check"]:
+        return 0 if confirm_scan() else 1
 
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
-
-    dry = "--dry-run" in argv
-    yes = "-y" in argv
-    no_lint = "--no-lint" in argv
-    log_mode = None
-    if "--log" in argv:
-        i = argv.index("--log")
-        log_mode = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("-") else "auto"
-        del argv[i:i + 2]
-    # --path 可重复，限定本次提交的路径。不给则提交工作区全部改动——
-    # 并行会话各有半成品时，全量暂存会把别人的未完成改动一起带进提交。
-    only = []
-    while "--path" in argv:
-        i = argv.index("--path")
-        if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
-            print("[错误] --path 后面要跟一个路径；可重复写多次。")
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("message", nargs="?", default=DEFAULT_MSG)
+    parser.add_argument("--path", action="append", default=[])
+    parser.add_argument("--repo", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--local", action="store_true")
+    mode.add_argument("--push-only", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-lint", action="store_true")
+    parser.add_argument("-y", action="store_true")
+    parser.add_argument("--log", nargs="?", const="auto", choices=sorted(LEGACY_LOG_VALUES))
+    options = parser.parse_args(argv)
+    if options.repo is not None:
+        repository = options.repo.resolve()
+        if not repository.is_dir():
+            print("[错误] 指定仓库目录不存在。")
             return 1
-        only.append(argv[i + 1])
-        del argv[i:i + 2]
-    argv = [a for a in argv if not a.startswith("-")]
-    msg = argv[0] if argv else DEFAULT_MSG
+        os.chdir(repository)
+    else:
+        os.chdir(Path(__file__).resolve().parent)
+    ok, root, _ = git(["rev-parse", "--show-toplevel"])
+    if not ok or (options.repo is not None and Path(root).resolve() != repository):
+        print("[错误] 无法确定仓库根目录。")
+        return 1
+    os.chdir(root)
+    if options.push_only:
+        if options.path or options.log:
+            print("[错误] --push-only 不修改暂存区或 CHANGELOG.md。")
+            return 1
+        return 0 if push_checked(options.dry_run, options.y) else 1
+    try:
+        only = scoped_paths(options.path)
+    except ValueError as error:
+        print(f"[错误] {error}")
+        return 1
+    msg = options.message
 
     # 1.5) 提交信息校验（--no-lint 仅应急跳过）
-    if not no_lint:
+    if not options.no_lint:
         ok_msg, info = lint_message(msg)
         if not ok_msg:
             print(f"[错误] 提交说明不符合约定：{info}\n")
@@ -400,63 +482,61 @@ def main():
             return 1
 
     # 1) 检查改动
-    ok, status, err = git(["status", "--porcelain"] + (["--"] + only if only else []))
+    log_target = None
+    if options.log:
+        target = Path("CHANGELOG.md")
+        if target.is_symlink():
+            print("[错误] CHANGELOG.md 不能为符号链接。")
+            return 1
+        if target.is_file():
+            log_target = target
+        elif options.log != "auto":
+            print("[错误] 未找到 CHANGELOG.md。")
+            return 1
+    stage = list(only)
+    if only and log_target and str(log_target) not in stage:
+        stage.append(str(log_target))
+    try:
+        if staged_outside(stage):
+            print("[中止] 暂存区已有范围外改动。工作区和暂存区均未修改。")
+            return 1
+    except ValueError as error:
+        print(f"[中止] {error}")
+        return 1
+    ok, status, err = git(["--no-optional-locks", "--literal-pathspecs", "status",
+                          "--porcelain", "--untracked-files=all",
+                          *(["--", *only] if only else [])])
     if not ok:
         print(f"[错误] 不是 git 仓库，或 git 不可用：\n  {err}")
         return 1
-    if not status:
+    if not status and log_target is None:
         print("没有改动，无需提交。" if not only else "指定路径没有改动，无需提交。")
         return 0
 
     files = status.splitlines()
     if only:
-        print(f"本次只提交这 {len(only)} 个路径：")
-        for p in only:
+        print(f"本次只提交这 {len(stage)} 个路径：")
+        for p in stage:
             print(f"  {p}")
         print(f"（范围内共 {len(files)} 个文件有改动）")
     else:
         print(f"将要提交 {len(files)} 个文件的改动：")
-        for line in files[:15]:
+        for line in files:
             print(f"  {line}")
-        if len(files) > 15:
-            print(f"  …（其余 {len(files) - 15} 个）")
     print(f"\n提交说明：{msg}")
 
-    # 2) CHANGELOG 联动
-    log_target = None
-    if log_mode:
-        cat = category_of(msg)
-        if dry:
-            print(f"[预览] 将写入 CHANGELOG.md（{cat}）")
-        else:
-            # CHANGELOG 定位：先看脚本同级（笔记仓库根，脚本就在仓库根），
-            # 再逐级上探（WorkingTools 布局下脚本在 tools/commit/，WorkingTools 根在上两级）。
-            # 一份脚本要在两种布局下都能用，不能写死层数。
-            here = os.path.dirname(os.path.abspath(__file__))
-            cands = []
-            d = here
-            for _ in range(3):
-                cands.append(os.path.join(d, "CHANGELOG.md"))
-                parent = os.path.dirname(d)
-                if parent == d:
-                    break
-                d = parent
-            target = next((c for c in cands if os.path.isfile(c)), cands[0])
-            written, info = update_changelog(target, msg)
-            print(("[提示] " if not written else "[OK] ") + info)
-            if not written and log_mode != "auto":
-                return 1
-            if written:
-                log_target = target
+    if log_target is not None:
+        print(f"[预览] 确认后更新 CHANGELOG.md（{category_of(msg)}）")
 
-    if dry:
-        print("\n[预览] --dry-run：未执行任何 git 操作。")
+    if options.dry_run:
+        print("\n[预览] 未修改工作区及暂存区。")
         return 0
 
     # 3) 确认（读不到输入就当取消 —— 绝不能因为输入被关掉就稀里糊涂提交并推送）
-    if not yes:
+    if not options.y:
         try:
-            ans = input("\n确认提交并推送？[y/N] ").strip().lower()
+            prompt = "确认提交到本地" if options.local else "确认提交并推送"
+            ans = input(f"\n{prompt}？[y/N] ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print("\n已取消（没有读到确认输入）。")
             return 0
@@ -464,16 +544,23 @@ def main():
             print("已取消。")
             return 0
 
-    # 4) 暂存
-    if only:
-        # --log 改写了 CHANGELOG；--path 只列部分文件时也要把它一并暂存
-        stage = list(only)
-        if log_target:
-            rel = os.path.relpath(log_target, os.getcwd()).replace(os.sep, "/")
-            if rel not in stage:
-                stage.append(rel)
+    try:
+        if staged_outside(stage):
+            print("[中止] 确认期间出现范围外暂存改动。")
+            return 1
+    except ValueError as error:
+        print(f"[中止] {error}")
+        return 1
+
+    if log_target is not None:
+        written, info = update_changelog(log_target, msg)
+        print(("[OK] " if written else "[错误] ") + info)
+        if not written:
+            return 1
+
+    if stage:
         print(f"\n==> 暂存指定路径（{len(stage)} 项）")
-        ok, _, err = git(["add", "--"] + stage)
+        ok, _, err = git(["--literal-pathspecs", "add", "-A", "--", *stage])
     else:
         print("\n==> 暂存工作区全部改动")
         ok, _, err = git(["add", "-A"])
@@ -481,18 +568,14 @@ def main():
         print(f"[错误] 暂存失败：\n  {err}")
         return 1
 
-    # 5) 敏感信息检查：命中即中止，既不提交也不推送
-    hits = scan_sensitive()
-    if hits:
-        print(f"\n[中止] 待提交内容里有 {len(hits)} 处本机信息：")
-        for path, label, text in hits[:15]:
-            print(f"  {path}  [{label}]")
-            print(f"      {text[:100]}")
-        if len(hits) > 15:
-            print(f"  …（其余 {len(hits) - 15} 处）")
-        print("\n处理办法：把这些内容改掉或删掉，再重新运行本脚本。")
-        print("若已确认无误、确实要提交，可绕开本检查：")
-        print('  git commit -m "chore(content): 说明" && git push')
+    if not confirm_scan():
+        return 1
+    try:
+        if staged_outside(stage):
+            print("[中止] 已检测到范围外暂存改动。")
+            return 1
+    except ValueError as error:
+        print(f"[中止] {error}")
         return 1
 
     # 6) 提交
@@ -502,17 +585,17 @@ def main():
         print(f"[错误] 提交失败：\n  {err}")
         return 1
 
+    if options.local:
+        print("完成，已提交到本地。")
+        return 0
+
     # 7) 推送（失败时重试、尝试备选通道，并明确告知本地已提交）
-    print("==> 推送到 GitHub")
-    ok, info = push_with_fallback()
-    if not ok:
-        print(f"[警告] {info}")
+    print("==> 核查已配置的上游")
+    if not push_checked(yes=True):
         print("\n本地提交已成功，仅未推送到远程。")
-        print("网络恢复后单独运行下面这条命令即可：")
-        print("  git push")
+        print("解决失败原因后使用 --push-only 重新检查并推送。")
         return 1
 
-    print(f"完成，{info}。")
     return 0
 
 
