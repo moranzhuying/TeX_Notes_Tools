@@ -83,7 +83,7 @@ def bindings(path):
     return unique
 
 
-def discover(root):
+def discover(root, diagnostics=None):
     """只发现登记入口，不读取正文；每次调用重新检查书架边界。"""
     root = Path(root).resolve()
     shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
@@ -92,12 +92,16 @@ def discover(root):
         if not p.is_dir() or not list(p.glob("*_Content.md")):
             continue
         if not p.resolve().is_relative_to(shelf.resolve()):
-            raise ValueError("书架入口越界：" + p.name)
+            if diagnostics is None:
+                raise ValueError("书架入口越界：" + p.name)
+            diagnostics.append({"code": "book_path_escape", "book": p.name,
+                                "error": "书架入口越界"})
+            continue
         books.append(p)
     return books
 
 
-def navigation_titles(book, units, resolve):
+def navigation_titles(book, units, resolve, diagnostics=None):
     """只读标题层：按实际 input 路径继承上下文，不以资料章号猜 TeX 章。"""
     import workbench_tex as titles
     cache = {}
@@ -112,10 +116,11 @@ def navigation_titles(book, units, resolve):
         return cache[relative]
     token = re.compile(r'\\(part|chapter|appendixchapter|section|appendixsubsection|subsection|subsubsection|title|input|include)\*?\s*(?:\[[^\]]*\])?\s*\{')
     def commands(raw):
-        raw = '\n'.join(re.split(r'(?<!\\)%', line)[0] for line in raw.splitlines())
+        raw = '\n'.join(titles.strip_comment(line) for line in raw.splitlines())
         for match in token.finditer(raw):
-            value, _ = titles.take_group(raw, match.end() - 1)
-            yield match[1], value
+            value, end = titles.take_group(raw, match.end() - 1)
+            if raw[end - 1:end] == '}':
+                yield match[1], value.strip(), raw.count('\n', 0, match.start()) + 1
     contexts = {}
     seen = set()
     def walk(relative, inherited):
@@ -124,9 +129,16 @@ def navigation_titles(book, units, resolve):
         seen.add(relative)
         context = dict(inherited)
         own = {}
-        for command, value in commands(text(relative)):
+        for command, value, line in commands(text(relative)):
             if command in {'input', 'include'}:
-                target = value.removeprefix('./')
+                if not value or any(ch in value for ch in '\\{}#$'):
+                    if diagnostics is not None:
+                        diagnostics.append({'code': 'title_input_unresolved', 'path': relative,
+                                            'line': line, 'target': value})
+                    continue
+                target = value
+                while target.startswith('./'):
+                    target = target[2:]
                 if not target.endswith('.tex'):
                     target += '.tex'
                 child = walk(target, context)
@@ -150,7 +162,18 @@ def navigation_titles(book, units, resolve):
         return context
     # 纯 TeX 解析的主文件 input 标题映射，不读取旧面板配置或状态。
     resolve('main.tex')
-    entries = titles.scan_main(book, {})
+    entries = [item for item in titles.scan_main(book, {})
+               if item['target'] and not any(ch in item['target'] for ch in '\\{}#$')]
+    for item in entries:
+        target = item['target']
+        while target.startswith('./'):
+            target = target[2:]
+        try:
+            resolve(target if target.endswith('.tex') else target + '.tex')
+        except (ValueError, OSError) as exc:
+            if diagnostics is not None:
+                diagnostics.append({'code': 'title_input_invalid', 'path': 'main.tex',
+                                    'line': item.get('line'), 'target': target, 'error': str(exc)})
     main = titles.main_headings(book, entries)
     walk('main.tex', {})
     scopes = {}
@@ -183,7 +206,7 @@ def navigation_titles(book, units, resolve):
         sample = next((u for u in units if u['id'] == scope or u['id'].startswith(scope + '/')), None)
         prefix = sample['display_id'].split('-')[0] if sample and re.match(r'^[A-Z]+-', sample['display_id']) else ''
         value['display_id'] = (prefix + '-' if prefix else '') + scope.replace('/', '-')
-    book_title = next((titles.clean_label(v) for k, v in commands(text('main.tex')) if k == 'title'), '')
+    book_title = next((titles.clean_label(v) for k, v, _ in commands(text('main.tex')) if k == 'title'), '')
     if not book_title:
         readme = resolve('README.md')
         if readme.is_file():
@@ -204,11 +227,13 @@ def content(path, raw=None):
     return {"state": "content" if meaningful.strip() else "skeleton", "sha256": hashlib.sha256(raw).hexdigest(), "review_basis": "missing"}
 
 
-def scan(root):
+def scan(root, book_paths=None):
     root = Path(root).resolve()
     shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
     result = {"schema_version": 1, "snapshot_at": datetime.now().astimezone().isoformat(timespec="seconds"), "readonly": True, "identity_policy": "项目目录展示命名空间，未建立永久不可变book_id", "books": [], "conflicts": [], "legacy": {}, "summary": {}}
-    for book in sorted(p for p in shelf.iterdir() if p.is_dir() and list(p.glob("*_Content.md"))):
+    if book_paths is None:
+        book_paths = (p for p in shelf.iterdir() if p.is_dir() and list(p.glob("*_Content.md")))
+    for book in sorted(book_paths):
         if not book.resolve().is_relative_to(shelf.resolve()):
             result["conflicts"].append({"code": "path_escape", "book_id": book.name, "unit_id": None, "path": str(book)})
             continue
@@ -218,7 +243,7 @@ def scan(root):
         def conflict(code, unit=None, **extra):
             item = {"code": code, "book_id": book.name, "unit_id": unit, **extra}
             conflicts.append(item)
-        if len(selected) != 1:
+        if len(selected) != 1 and not (not selected and len(entries) == 1):
             conflict("binding_entry_count", count=len(selected))
         source_path = book / "Source.md"
         source = read(source_path) if source_path.exists() and source_path.resolve().is_relative_to(book.resolve()) else ""
@@ -333,9 +358,13 @@ def scan(root):
         result["books"].append(data)
         result["conflicts"].extend(conflicts)
     result["legacy"] = {"active": False, "raw": {}, "candidates": [], "migration_performed": False, "done_policy": "旧标记不参与新版工作台数据；显式归档工具另行使用"}
-    units = [u for b in result["books"] for u in b["units"]]
-    result["summary"] = {"books": len(result["books"]), "units": len(units), "conflicts": len(result["conflicts"]), "content_states": dict(Counter(u["content_state"]["state"] for u in units)), "stages": {k: dict(Counter(u["statuses"][k] for u in units)) for k in STAGES}, "todos": sum(len(u["todos"]) for u in units), "audit_scope": "全量现行登记绑定核查，非原书目录逐目核定"}
+    summarize_scan(result)
     return result
+
+
+def summarize_scan(result):
+    units = [u for b in result["books"] for u in b["units"]]
+    result["summary"] = {"books": len(result["books"]), "units": len(units), "conflicts": len(result["conflicts"]), "content_states": dict(Counter(u["content_state"]["state"] for u in units)), "stages": {k: dict(Counter(u["statuses"][k] for u in units)) for k in STAGES}, "todos": sum(len(u["todos"]) for u in units), "audit_scope": "登记绑定核查，非原书目录逐目核定"}
 
 
 def main():

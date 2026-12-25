@@ -25,7 +25,7 @@ from playwright.sync_api import sync_playwright
 from test_clean_ui_acceptance import RejectOld, hashes, OLD
 
 WS = Path(__file__).resolve().parents[4]
-PRODUCT = WS / 'WorkingTools/src/progress'
+PRODUCT = WS / 'WorkingTools/tools/progress'
 OUT = WS / 'outputs/pdf_special_diagnosis_20261013'
 
 
@@ -113,7 +113,8 @@ def main():
             base = Path(temp); runtime = base / 'cleannewmodules'; runtime.mkdir()
             for source in PRODUCT.glob('workbench*.py'):
                 if source.stem != 'workbench_legacy': shutil.copyfile(source, runtime / source.name)
-            shutil.copyfile(PRODUCT / 'workbench_editor.html', runtime / 'workbench_editor.html')
+            shutil.copyfile(PRODUCT.parent / 'app_paths.py', runtime / 'app_paths.py')
+            shutil.copyfile(PRODUCT / 'workbench-editor.html', runtime / 'workbench-editor.html')
             root = base / 'workspace'; book = root / 'Learning/LaTeXNotes/ProbeBook'
             materials = book / 'Materials/C1/S1/N1'; materials.mkdir(parents=True)
             files = {'main.tex': '\\title{前台隔离两页}\n\\chapter{测试章}\n\\section{测试节}\n\\input{current}\n',

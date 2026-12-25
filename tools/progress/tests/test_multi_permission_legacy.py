@@ -13,7 +13,7 @@ from test_gt_daily import GTTests
 class MultiTests(GTTests):
     def test_isolated_source_change_basis_only(self):
         original = self.store.read_review(self.uid)
-        self.store.patch_review(self.uid, {'body': '进行中'}, original['sha256'])
+        self.store.patch_review(self.uid, {'body': '进行中'}, original['sha256'], original['basis_token'])
         self.assertEqual(self.store.read_review(self.uid)['basis_status']['body'], 'current')
         unit = self.store._unit(self.uid)
         source = self.store.path(unit['tex'])

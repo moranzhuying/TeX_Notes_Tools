@@ -9,7 +9,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
+sys.path.insert(0, str(WS / 'WorkingTools/tools/progress'))
 import workbench_server as srv
 import workbench_pdf as pdf
 

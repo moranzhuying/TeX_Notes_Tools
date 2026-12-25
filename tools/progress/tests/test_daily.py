@@ -14,7 +14,7 @@ import threading
 from unittest.mock import patch
 
 WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
+sys.path.insert(0, str(WS / 'WorkingTools/tools/progress'))
 import workbench_daily as daily
 import workbench_server as srv
 import workbench_store as st
@@ -34,9 +34,9 @@ def real_hashes():
 
 before = real_hashes()
 real = ro.scan(WS)
-book = next(b for b in real['books'] if b['name'] == 'General_Topology')
-u = next(u for u in book['units'] if u['id'].startswith('C05/S02'))
-units = [v for v in book['units'] if v['review_path'] == u['review_path']]
+book = next(b for b in real['books'] if b['name'] == 'Algebraic_Topology')
+u = next(u for u in book['units'] if 'review_path' in u)
+units = [v for v in book['units'] if v.get('review_path') == u['review_path']]
 root = RUN / 'shelf'
 b = root / 'Book'
 b.mkdir(parents=True)
@@ -95,7 +95,7 @@ changes.deadline = 0
 check('删除文件检测', 'new.tex' in changes.read(json.dumps({'Book': modified['version']}))['books'][0]['deleted'])
 # A/B：原实现与新实现的搜索结果及审核读值不变。
 old_path = RUN / 'old_features.py'
-old_path.write_bytes((WS / 'WorkingTools/src/progress/workbench_features.py').read_bytes())
+old_path.write_bytes((WS / 'WorkingTools/tools/progress/workbench_features.py').read_bytes())
 spec = importlib.util.spec_from_file_location('old_features', old_path)
 old = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(old)
@@ -137,7 +137,7 @@ try:
     check('API变化', api('/changes?since=%7B%7D')[0] == 200)
     check('API未授权打开403', api('/open', {'book':'Book','unit':uid,'confirm':True})[0] == 403)
     check('API越界书拒绝', api('/participation?book=..&unit=x')[0] == 400)
-    ui = subprocess.run([os.environ.get('NODE_BINARY', shutil.which('node') or 'node'), str(Path(__file__).with_name('ui_daily.cjs')), server.origin, uid, str(RUN)], env=os.environ, capture_output=True, text=True)
+    ui = subprocess.run([os.environ.get('NODE_BINARY', shutil.which('node') or 'node'), str(Path(__file__).with_name('ui-daily.cjs')), server.origin, uid, str(RUN)], env=os.environ, capture_output=True, text=True)
     (RUN / 'ui.log').write_text(ui.stdout + ui.stderr, encoding='utf-8')
     check('jsdom日常交互', ui.returncode == 0)
 finally:

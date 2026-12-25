@@ -108,7 +108,7 @@ def worker(args):
     for label, operation in (
         ('旧模块导入', lambda: __import__('progress')),
         ('旧文件读取', lambda: (copy_root / 'progress_marks.json').read_text()),
-        ('旧文件存在探测', lambda: (copy_root / 'progress_settings.json').exists()),
+        ('旧文件存在探测', lambda: os.stat(copy_root / 'progress_settings.json')),
     ):
         try:
             operation()
@@ -139,7 +139,7 @@ def worker(args):
                           'ids_sha256': hashlib.sha256(json.dumps(ids).encode()).hexdigest()})
         report['books'] = books
         report['count'] = sum(b['count'] for b in books)
-        assert len(books) == 8 and report['count'] == 1818, report
+        assert len(books) == 11 and report['count'] == 2878, report
         assert not attempts, attempts
     else:
         names = json.loads(Path(args.names).read_text(encoding='utf-8'))
@@ -189,7 +189,7 @@ def worker(args):
                 try:
                     status, raw = request('/')
                     self.assertEqual(status, 200)
-                    self.assertIn(b'__CSRF__', Path(copy_root / 'workbench_editor.html').read_bytes())
+                    self.assertIn(b'__CSRF__', Path(copy_root / 'workbench-editor.html').read_bytes())
                     self.assertNotIn(b'__CSRF__', raw)
                     status, raw = request('/session')
                     state = json.loads(raw)
@@ -202,7 +202,7 @@ def worker(args):
                         catalog = json.loads(raw)
                         self.assertEqual(status, 200)
                         self.assertEqual({b['name'] for b in catalog['books']}, set(names))
-                        self.assertEqual(sum(len(b['units']) for b in catalog['books']), 8)
+                        self.assertEqual(sum(len(b['units']) for b in catalog['books']), 11)
                         self.assertTrue(catalog['readonly'])
                         self.assertEqual(catalog.get('conflicts', []), [])
                         legacy = catalog.get('legacy', {})
@@ -262,7 +262,7 @@ def main():
         worker(args)
         return
     workspace = Path(args.workspace).resolve()
-    source = workspace / 'WorkingTools/src/progress'
+    source = workspace / 'WorkingTools/tools/progress'
     output = Path(args.output).resolve() if args.output else workspace / 'outputs/no_legacy_acceptance_20261013/boot'
     output.mkdir(parents=True, exist_ok=True)
     before = snapshot(workspace, source)
@@ -273,7 +273,8 @@ def main():
             copy_root = Path(temporary)
             for module in MODULES:
                 shutil.copyfile(source / (module + '.py'), copy_root / (module + '.py'))
-            for page in ('workbench_editor.html', 'workbench_readonly.html'):
+            shutil.copyfile(source.parent / 'app_paths.py', copy_root / 'app_paths.py')
+            for page in ('workbench-editor.html', 'workbench-readonly.html'):
                 shutil.copyfile(source / page, copy_root / page)
             runner = copy_root / 'runner.py'
             shutil.copyfile(Path(__file__), runner)

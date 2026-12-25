@@ -1,4 +1,4 @@
-"""GT许可及HTTP保存隔离验收；真实笔记只读取。"""
+"""以合成 GT 书架验收许可及 HTTP 保存。"""
 import hashlib
 import http.client
 import json
@@ -8,34 +8,31 @@ import sys
 import tempfile
 import unittest
 
-WS = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(WS / 'WorkingTools/src/progress'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import workbench_launcher as wb
-import workbench_readonly as ro
 import workbench_store as st
 
 
 class GTTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        evidence_root = WS / 'outputs/workbench_gt_daily_20261013'
-        evidence_root.mkdir(parents=True, exist_ok=True)
-        cls.evidence = Path(tempfile.mkdtemp(prefix='gt_daily_', dir=evidence_root))
-        book = next(b for b in ro.scan(WS)['books'] if b['name'] == 'General_Topology')
-        unit = next(u for u in book['units'] if u['id'].startswith('C05/S02'))
-        units = [u for u in book['units'] if u['review_path'] == unit['review_path']]
-        cls.uid = unit['id']
+        temporary = tempfile.TemporaryDirectory(prefix='gt_daily_')
+        cls.addClassCleanup(temporary.cleanup)
+        cls.evidence = Path(temporary.name)
+        cls.uid = 'C05/S02/N01'
         cls.source = cls.evidence / 'fixture'
-        cls.source.mkdir()
-        files = {unit['binding_provenance']['path'], unit['review_path'], 'Source.md'}
-        for u in units:
-            files.add(u['tex_path'])
-            files.update(u['materials_path'] + '/' + n for n in ('record.md', 'body.md', 'proof.md'))
-        for name in files:
+        files = {
+            'GT_Content.md': f'| 目编号 | TeX | 资料目录 |\n|---|---|---|\n| {cls.uid} | unit.tex | Materials/{cls.uid} |\n',
+            'Materials/C05/S02/review.md':
+                '| 目编号 | TeX | 正文整理 | 来源对照 | 数学审核 | 证明回填 | 疑点 | 结论 |\n'
+                f'|---|---|---|---|---|---|---|---|\n| {cls.uid} | unit.tex | 未检查 | 未检查 | 未检查 | 未检查 | 无 | 未检查 |\n',
+            f'Materials/{cls.uid}/record.md': f'# {cls.uid}\n- TeX：unit.tex\n',
+            'Source.md': '# 隔离来源\n', 'unit.tex': '\\subsection{隔离正文}\n',
+        }
+        for name, text in files.items():
             target = cls.source / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(WS / 'Learning/LaTeXNotes/General_Topology' / name, target)
-        (cls.source / unit['binding_provenance']['path']).write_text('| 目编号 | TeX | 资料目录 |\n| --- | --- | --- |\n' + ''.join('| '+u['display_id']+' | '+u['tex_path']+' | '+u['materials_path']+' |\n' for u in units), encoding='utf-8')
+            target.write_text(text, encoding='utf-8', newline='\n')
 
     def setUp(self):
         self.base = Path(tempfile.mkdtemp(prefix='case_', dir=self.evidence))
@@ -114,11 +111,13 @@ class GTTests(unittest.TestCase):
         self.assertEqual(self.request('/patch-runtime', payload)[0], 200)
         self.assertEqual(self.request('/patch-runtime', payload)[0], 409)
         status, review = self.request('/review?book=General_Topology&unit='+self.uid)
-        payload = {'book': 'General_Topology', 'unit': self.uid, 'expected': review['sha256'], 'patch': {'body': '进行中'}}
+        payload = {'book': 'General_Topology', 'unit': self.uid, 'expected': review['sha256'],
+                   'expected_basis': review['basis_token'], 'patch': {'body': '进行中'}}
         self.assertEqual(self.request('/patch-review', payload)[0], 200)
         self.assertEqual(self.request('/patch-review', payload)[0], 409)
         status, summary = self.request('/summary?book=General_Topology&scope=C05')
-        payload = {'book': 'General_Topology', 'scope': 'C05', 'expected': summary['sha256'], 'patch': {'summary': '进行中', 'reason': '隔离验收'}}
+        payload = {'book': 'General_Topology', 'scope': 'C05', 'expected': summary['sha256'],
+                   'expected_basis': summary['basis_token'], 'patch': {'summary': '进行中', 'reason': '隔离验收'}}
         self.assertEqual(self.request('/patch-summary', payload)[0], 200)
         self.assertEqual(self.request('/patch-summary', payload)[0], 409)
         identity = self.root / 'General_Topology/Materials/workbench/book.json'

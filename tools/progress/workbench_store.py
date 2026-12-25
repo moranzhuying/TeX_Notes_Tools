@@ -23,6 +23,12 @@ class Conflict(StoreError):
     """版本过时或书锁已被占用。"""
 
 
+class ReviewBindingError(StoreError):
+    def __init__(self, message, code, **details):
+        super().__init__(message)
+        self.diagnostic = {'code': code, 'error': message, **details}
+
+
 STATES = ro.KNOWN
 COLUMNS = {k: v for k, v in ro.STAGES.items() if k != "summary"}
 COLUMNS.update(issues="疑点", conclusion="结论")
@@ -112,13 +118,15 @@ class BookStore:
 
     def init(self):
         with self.lock():
+            identity = self.path("Materials/workbench/book.json")
+            runtime = self.path("Materials/workbench/runtime.json")
+            if runtime.exists() and not identity.exists():
+                raise StoreError('身份文件缺失，保留现有运行状态；请从已有身份备份修复')
             self.path("Materials").mkdir(exist_ok=True)
             self.meta.mkdir(exist_ok=True)
-            identity = self.path("Materials/workbench/book.json")
             if not identity.exists():
                 self._write(identity, encode({"schema_version": 1, "book_id": str(uuid.uuid4())}), None)
             result = self.identity()
-            runtime = self.path("Materials/workbench/runtime.json")
             if not runtime.exists():
                 self._write(runtime, encode({"schema_version": 1, "book_id": result["book_id"], "revision": 0,
                                              "current_body": None, "current_proof": None, "current_summary": None,
@@ -175,20 +183,30 @@ class BookStore:
         # 失败tmp留证，不删除；成功时由原子替换消费tmp。
         return {"sha256": digest(data), "backup_id": backup}
 
-    def navigation(self):
-        """实时登记导航；只检查入口及路径边界，不代表正文/record审核。"""
-        selected = []
-        entries = []
+    def registration(self):
+        selected, entries = [], []
         for raw in sorted(self.book.glob("*_Content.md")):
             entry = self.path(raw.relative_to(self.book).as_posix())
             entries.append(raw.name)
             rows = ro.bindings(entry)
             if rows:
                 selected.append((entry, rows))
-        if len(selected) != 1:
-            raise StoreError("登记入口不唯一")
-        entry, rows = selected[0]
-        units = {}
+        if len(selected) == 1:
+            entry, rows = selected[0]
+            return entry, rows, entries
+        if not selected and len(entries) == 1:
+            return self.path(entries[0]), [], entries
+        raise StoreError("登记入口不唯一")
+
+    def initialization(self):
+        identity = self.path('Materials/workbench/book.json').is_file()
+        runtime = self.path('Materials/workbench/runtime.json').is_file()
+        return 'ready' if identity and runtime else ('incomplete' if identity or runtime else 'absent')
+
+    def navigation(self):
+        """实时登记导航；只检查入口及路径边界，不代表正文/record审核。"""
+        entry, rows, entries = self.registration()
+        units, raw_units = {}, {}
         texes = set()
         for display, tex, material, line in rows:
             uid = ro.local_id(display)
@@ -201,34 +219,32 @@ class BookStore:
             units[uid] = {"id": uid, "display_id": display, "title": Path(tex).stem,
                           "tex_path": tex, "materials_path": material,
                           "binding_provenance": {"path": entry.name, "line": line}}
-        # 多表/多行保留为未决冲突，不以最后一行覆盖前一行。
-        titles = {}
-        for raw in sorted(self.path("Materials").rglob("review.md")):
-            p = self.path(raw.relative_to(self.book).as_posix())
-            for line, row in ro.tables(ro.read(p)):
-                titles.setdefault(ro.local_id(row.get("目编号", "")), []).append((p, line, row))
+            raw_units[uid] = {'id': uid, 'tex': tex, 'material': material, 'entry': entry.name}
         conflicts = []
+        index = self.review_index() if units else {}
         for uid, unit in units.items():
-            matches = titles.get(uid, [])
-            if len(matches) != 1:
-                conflicts.append({"code": "review_row_count", "unit_id": uid, "count": len(matches)})
-                continue
-            p, line, row = matches[0]
-            prefix = entry.stem.removesuffix("_Content")
-            if not self.path(unit["materials_path"]).is_relative_to(p.parent) or row.get("TeX") != unit["tex_path"] or (re.match(r"^[A-Z]+-", row.get("目编号", "")) and not row["目编号"].startswith(prefix + "-")):
-                conflicts.append({"code": "review_binding_mismatch", "unit_id": uid})
+            try:
+                p, review_text, _, _, _, row = self._review(raw_units[uid], index=index)
+            except ReviewBindingError as exc:
+                conflicts.append({"unit_id": uid, **exc.diagnostic})
                 continue
             unit["title"] = row.get("标题", unit["title"])
             unit["display_id"] = row.get("目编号", unit["display_id"])
             unit["review_path"] = p.relative_to(self.book).as_posix()
-        title, scope_titles = ro.navigation_titles(self.book, list(units.values()), self.path)
+            if '\r' in review_text:
+                conflicts.append({'code': 'review_non_lf', 'unit_id': uid, 'path': unit['review_path'],
+                                  'error': '审核文件使用非LF换行，可查阅，修正换行前禁止保存'})
+        title_diagnostics = []
+        title, scope_titles = ro.navigation_titles(self.book, list(units.values()), self.path, title_diagnostics)
         source = self.path("Source.md")
+        initialization = self.initialization()
         return {"book_id": self.book.name, "name": self.book.name, "title": title,
                 "scope_titles": scope_titles,
                 "units": list(units.values()), "scopes": self.ordered_scopes(units),
-                "conflicts": conflicts, "content_entries": entries,
+                "conflicts": conflicts, "content_entries": entries, "title_diagnostics": title_diagnostics,
+                "registration_status": 'registered' if units else 'empty',
                 "source_info": {"path": "Source.md", "text": ro.read(source) if source.is_file() else ""},
-                "initialized": self.path("Materials/workbench/book.json").is_file()}
+                "initialization": initialization, "initialized": initialization == 'ready'}
 
     @staticmethod
     def ordered_scopes(units):
@@ -245,15 +261,7 @@ class BookStore:
     def _catalog(self):
         if self._request_read and self._request_catalog is not None:
             return self._request_catalog
-        selected = []
-        for entry in self.book.glob("*_Content.md"):
-            entry = self.path(entry.relative_to(self.book).as_posix())
-            rows = ro.bindings(entry)
-            if rows:
-                selected.append((entry, rows))
-        if len(selected) != 1:
-            raise StoreError("登记入口不唯一")
-        entry, rows = selected[0]
+        entry, rows, _ = self.registration()
         units = {}
         for display, tex, material, _ in rows:
             uid = ro.local_id(display)
@@ -278,7 +286,7 @@ class BookStore:
             if not self._request_read:
                 text = rp.read_text(encoding="utf-8-sig")
                 match = re.search(r"TeX[：:]\s*`?([^`\n]+)", text)
-                if ro.local_id(text.splitlines()[0]) != uid or not match or match[1].strip() != tex:
+                if not text.splitlines() or ro.local_id(text.splitlines()[0]) != uid or not match or match[1].strip() != tex:
                     raise StoreError("record绑定不一致")
             units[uid] = {"id": uid, "display": display, "tex": tex, "material": material,
                           "entry": entry.relative_to(self.book).as_posix(), "record": rp.relative_to(self.book).as_posix()}
@@ -290,16 +298,9 @@ class BookStore:
 
     def registered_ids(self):
         """未初始化GET仅校验登记ID；无正文/record读取，无写入。"""
-        selected = []
-        for raw in self.book.glob("*_Content.md"):
-            entry = self.path(raw.relative_to(self.book).as_posix())
-            rows = ro.bindings(entry)
-            if rows:
-                selected.append(rows)
-        if len(selected) != 1:
-            raise StoreError("登记入口不唯一")
+        _, rows, _ = self.registration()
         units = {}
-        for display, tex, material, _ in selected[0]:
+        for display, tex, material, _ in rows:
             uid = ro.local_id(display)
             if not uid or uid in units or material != "Materials/" + uid:
                 raise StoreError("单位编号或登记目录冲突")
@@ -324,51 +325,43 @@ class BookStore:
                 raise StoreError('record绑定不一致')
         return unit
 
-    def _review(self, unit):
-        index = None
-        if index is None or (self._request_read and unit['id'] not in index):
-            paths = None
-            if self._request_read:
-                paths = []
-                directory = self.path(unit['material'])
-                materials = self.path('Materials')
-                while directory.is_relative_to(materials):
-                    candidate = directory / 'review.md'
-                    if candidate.is_file():
-                        paths.append(candidate)
-                    if directory == materials:
-                        break
-                    directory = directory.parent
-            index = self._review_index(paths)
-            if self._request_read:
-                self._request_reviews = index
+    def _review(self, unit, *, index=None):
+        if index is None:
+            index = self.review_index()
         matches = index.get(unit["id"], [])
         if len(matches) != 1:
-            raise StoreError("审核单位行缺失或重复")
+            raise ReviewBindingError("审核单位行缺失或重复", 'review_row_count', count=len(matches))
         p, text, number, headers, parts, row = matches[0]
+        location = {'path': p.relative_to(self.book).as_posix(), 'line': number + 1}
         if len(parts[1:-1]) != len(headers) or len(set(headers)) != len(headers):
-            raise StoreError("审核表列不完整或重复")
+            raise ReviewBindingError("审核表列不完整或重复", 'review_invalid_columns', **location)
         directory = self.path(unit["material"])
         if not directory.is_relative_to(p.parent) or row["TeX"] != unit["tex"]:
-            raise StoreError("review目录/TeX错绑定")
+            raise ReviewBindingError("review目录/TeX错绑定", 'review_binding_mismatch', **location)
         prefix = Path(unit["entry"]).stem.removesuffix("_Content")
         if re.match(r"^[A-Z]+-", row["目编号"]) and not row["目编号"].startswith(prefix + "-"):
-            raise StoreError("review别名与登记入口不一致")
+            raise ReviewBindingError("review别名与登记入口不一致", 'review_binding_mismatch', **location)
         return p, text, number, headers, parts, row
 
-    def _review_index(self, paths=None):
+    def review_index(self):
+        if self._request_read and self._request_reviews is not None:
+            return self._request_reviews
+        index = self._review_index()
+        if self._request_read:
+            self._request_reviews = index
+        return index
+
+    def _review_index(self):
         index = {}
-        for raw in (self.path("Materials").rglob("review.md") if paths is None else paths):
+        for raw in sorted(self.path("Materials").rglob("review.md")):
             p = self.path(raw.relative_to(self.book).as_posix())
             text = p.read_bytes().decode("utf-8")
-            if "\r" in text:
-                raise StoreError("审核文件须为LF；不擅自规范化历史文件")
             headers = None
             for number, line in enumerate(text.splitlines(keepends=True)):
                 if not line.strip().startswith("|"):
                     headers = None
                     continue
-                parts = line.rstrip("\n").split("|")
+                parts = line.rstrip("\r\n").split("|")
                 cells = [c.strip().strip("`") for c in parts[1:-1]]
                 if "目编号" in cells and "TeX" in cells:
                     headers = cells
@@ -378,11 +371,22 @@ class BookStore:
                     index.setdefault(uid, []).append((p, text, number, headers, parts, row))
         return index
 
-    def _basis(self, units):
+    def _basis(self, units, hashes=None):
+        if hashes is None:
+            hashes = {}
         paths = {u[k] for u in units for k in ("tex", "entry", "record")}
         if self.path("Source.md").exists():
             paths.add("Source.md")
-        return {p: digest(self.path(p).read_bytes()) for p in sorted(paths)}
+        for p in paths - hashes.keys():
+            hashes[p] = digest(self.path(p).read_bytes())
+        return {p: hashes[p] for p in sorted(paths)}
+
+    @staticmethod
+    def check_basis(basis, expected_basis):
+        if not isinstance(expected_basis, str) or not HASH.fullmatch(expected_basis):
+            raise StoreError('expected_basis须为GET返回的完整basis_token')
+        if digest(encode(basis)) != expected_basis:
+            raise Conflict('源码、登记、台账或来源与阅读时不一致，请重新核对')
 
     def _markers(self, text):
         result = {}
@@ -434,13 +438,9 @@ class BookStore:
                     raise StoreError("数学通过须有明确通过结论")
 
     def read_review(self, uid):
-        initialized = self.path("Materials/workbench/book.json").is_file()
+        initialized = self.initialization() == 'ready'
         if not initialized:
-            entries = [(self.path(p.relative_to(self.book).as_posix()), ro.bindings(self.path(p.relative_to(self.book).as_posix()))) for p in self.book.glob("*_Content.md")]
-            entries = [(p, rows) for p, rows in entries if rows]
-            if len(entries) != 1:
-                raise StoreError("登记入口不唯一")
-            entry, rows = entries[0]
+            entry, rows, _ = self.registration()
             matches = [(display, tex, material) for display, tex, material, _ in rows if ro.local_id(display) == uid]
             if len(matches) != 1:
                 raise StoreError("单位未登记或重复")
@@ -462,13 +462,21 @@ class BookStore:
         for stage in COLUMNS.keys() - {"issues", "conclusion"}:
             saved = markers.get((uid, stage))
             evidence[stage] = "missing" if not saved or saved[1].get("basis") is None else ("current" if saved[1].get("basis") == current else "stale")
-        return {"unit_id": uid, "sha256": digest(text.encode("utf-8")), "row": row, "basis_status": evidence}
+        return {"unit_id": uid, "sha256": digest(text.encode("utf-8")), "row": row,
+                "basis_token": digest(encode(current)), "basis_status": evidence, "writable_format": '\r' not in text}
 
-    def patch_review(self, uid, patch, expected):
+    def patch_review(self, uid, patch, expected, expected_basis):
         with self.lock():
             self.identity()
-            unit = self._unit(uid)
+            try:
+                unit = self._unit(uid)
+                basis = self._basis([unit])
+            except (StoreError, OSError, UnicodeError) as exc:
+                raise Conflict('无法重核阅读时的单元依据：' + str(exc)) from exc
+            self.check_basis(basis, expected_basis)
             p, text, n, headers, parts, row = self._review(unit)
+            if '\r' in text:
+                raise StoreError('审核文件须为LF；不擅自规范化历史文件')
             self._check(p, expected)
             if expected is None:
                 raise StoreError("审核补丁必须有expected")
@@ -485,7 +493,6 @@ class BookStore:
             lines = text.splitlines(keepends=True)
             lines[n] = "|".join(parts) + ("\n" if lines[n].endswith("\n") else "")
             updated = "".join(lines)
-            basis = self._basis([unit])
             for stage in patch.keys() & STATES.keys():
                 updated = self._put_basis(updated, uid, stage, basis)
             # 只更新审核文字也会使原完成依据缺失，不能冒充新一轮核验。
@@ -570,16 +577,21 @@ class BookStore:
         self.identity()
         p, text, _, parts, basis = self._summary(scope)
         saved = self._markers(text).get((scope, "summary"))
-        return {"sha256": digest(text.encode("utf-8")), "state": parts[2].strip(), "reason": parts[3].strip(),
+        return {"sha256": digest(text.encode("utf-8")), "basis_token": digest(encode(basis)),
+                "state": parts[2].strip(), "reason": parts[3].strip(),
                 "basis_status": "missing" if not saved or saved[1].get("basis") is None else ("current" if saved[1]["basis"] == basis else "stale")}
 
-    def patch_summary(self, scope, patch, expected):
+    def patch_summary(self, scope, patch, expected, expected_basis):
         with self.lock():
             self.identity()
-            p, text, n, parts, basis = self._summary(scope)
+            try:
+                p, text, n, parts, basis = self._summary(scope)
+            except (StoreError, OSError, UnicodeError) as exc:
+                raise Conflict('无法重核阅读时的总结依据：' + str(exc)) from exc
             if expected is None:
                 raise StoreError("总结补丁必须有expected")
             self._check(p, expected)
+            self.check_basis(basis, expected_basis)
             self._validate_states(patch, {"总结导引": parts[2].strip(), "理由": parts[3].strip()}, summary=True)
             for key, value in patch.items():
                 parts[2 if key == "summary" else 3] = " " + value + " "
@@ -660,6 +672,8 @@ def main():
         p.add_argument("--expected", required=True)
         if name == "patch-runtime":
             p.add_argument("--revision", required=True, type=int)
+        else:
+            p.add_argument("--expected-basis", required=True, help="读取返回的basis_token")
     p = sub.add_parser("restore")
     p.add_argument("backup_id")
     p.add_argument("--expected", required=True)
@@ -684,7 +698,7 @@ def main():
             result = store.restore(args.backup_id, args.expected)
         else:
             method = store.patch_review if args.command == "patch-review" else store.patch_summary
-            result = method(args.unit, json.loads(args.patch), args.expected)
+            result = method(args.unit, json.loads(args.patch), args.expected, args.expected_basis)
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, ValueError, KeyError) as exc:
         parser.exit(2, "保存失败：" + str(exc) + "\n")

@@ -90,6 +90,11 @@ def serve(handler, store):
     path = pdf_path(store)
     if path is None:
         return handler.reply(404, {'error': '本书无main.pdf，仅提供源码'})
+    return serve_path(handler, path)
+
+
+def serve_path(handler, path):
+    """Stream a previously resolved PDF, supporting browser range requests."""
     with path.open('rb') as stream:
         size = os.fstat(stream.fileno()).st_size
         try:

@@ -16,7 +16,7 @@ from workbench_server import Server
 from workbench_store import BookStore
 
 #: 配置不进程序目录：便携形态是工具目录，安装形态进 %APPDATA%。
-CONFIG = app_paths.conf_file('progress', 'workbench_local.json', ensure=True)
+CONFIG = app_paths.conf_file('progress', 'workbench_local.json')
 DEFAULT_PORT = 7656
 
 
@@ -27,7 +27,7 @@ def defaults():
             'write_root': '', 'write_book_id': '', 'write_book_ids': {}}
 
 
-def root_path(value, config_path=CONFIG):
+def resolve_root(value, config_path=CONFIG):
     if not isinstance(value, str) or not value.strip():
         raise ValueError('root不能为空')
     path = Path(value).expanduser()
@@ -39,16 +39,24 @@ def root_path(value, config_path=CONFIG):
         raise ValueError('root不存在或无法访问') from exc
     if not path.is_dir():
         raise ValueError('root须为目录，不能是文件')
-    books = ro.discover(path)
-    if not books or any(not any(entry.is_file() for entry in book.glob('*_Content.md')) for book in books):
-        raise ValueError('root下无合法书籍入口（须有子目录内的 *_Content.md 登记文件）')
+    return path
+
+
+def root_path(value, config_path=CONFIG):
+    path = resolve_root(value, config_path)
+    diagnostics = []
+    books = ro.discover(path, diagnostics)
     shelf = path / 'Learning/LaTeXNotes' if (path / 'Learning/LaTeXNotes').is_dir() else path
     for book in books:
         try:
             BookStore(shelf, book.name, request_read=True).navigation()
+            return path
         except (ValueError, OSError, UnicodeError) as exc:
-            raise ValueError(f'书籍登记无效：{book.name}：{exc}') from exc
-    return path
+            diagnostics.append({'book': book.name, 'error': str(exc)})
+    if diagnostics:
+        first = diagnostics[0]
+        raise ValueError(f"没有可打开的书。{first['book']}：{first['error']}")
+    raise ValueError('root下无合法书籍入口（须有子目录内的 *_Content.md 登记文件）')
 
 
 def checked(data):
@@ -89,12 +97,12 @@ def write_permission(data, config_path=CONFIG):
         return False, ()
     if len(set(data['write_books'])) != len(data['write_books']) or set(ids) != set(data['write_books']):
         raise ValueError('每本许可书必须独立绑定永久ID')
-    root = root_path(data['root'], config_path)
+    root = resolve_root(data['root'], config_path)
     shelf = root / 'Learning/LaTeXNotes' if (root / 'Learning/LaTeXNotes').is_dir() else root
     permitted = Path(data['write_root'])
     if not permitted.is_absolute() or shelf.resolve() != permitted.resolve(strict=True):
         raise ValueError('保存许可根失配，请重新明确确认')
-    known = {p.name for p in ro.discover(root)}
+    known = {p.name for p in ro.discover(root, [])}
     if set(ids) - known or len(set(ids.values())) != len(ids):
         raise ValueError('许可书未登记或永久ID重复，禁止别名继承许可')
     for name, expected in ids.items():
@@ -146,6 +154,7 @@ def save_config(data, path=CONFIG):
     data = checked(data)
     root_path(data['root'], path)
     write_permission(data, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='\n',

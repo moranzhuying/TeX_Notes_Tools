@@ -42,7 +42,9 @@ class PortableTests(unittest.TestCase):
         for source in PRODUCT.glob('workbench*.py'):
             if source.stem != 'workbench_legacy':
                 shutil.copyfile(source, self.modules / source.name)
-        shutil.copyfile(PRODUCT / 'workbench_editor.html', self.modules / 'workbench_editor.html')
+        shutil.copyfile(PRODUCT / 'workbench-editor.html', self.modules / 'workbench-editor.html')
+        shutil.copyfile(PRODUCT / 'context.js', self.modules / 'context.js')
+        shutil.copyfile(PRODUCT.parent / 'app_paths.py', self.modules / 'app_paths.py')
         self.root = self.base / 'workspace'
         self.book = self.root / 'Learning/LaTeXNotes/ProbeBook'
         material = self.book / 'Materials/C1/S1/N1'
@@ -63,7 +65,7 @@ class PortableTests(unittest.TestCase):
         self.assertNotIn(b'\r', (self.book / 'Materials/C1/S1/review.md').read_bytes(), '审核夹具必须真实为LF')
         self.assertFalse((self.modules / 'progress.py').exists())
         self.addCleanup(self.restore_modules)
-        self.old_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD_MODULES}
+        self.old_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD_MODULES | {'app_paths'}}
         for name in self.old_modules:
             sys.modules.pop(name, None)
         self.old_path = list(sys.path)
@@ -99,7 +101,7 @@ class PortableTests(unittest.TestCase):
 
     def restore_modules(self):
         for name in list(sys.modules):
-            if name.startswith('workbench') or name in OLD_MODULES:
+            if name.startswith('workbench') or name in OLD_MODULES | {'app_paths'}:
                 sys.modules.pop(name, None)
         sys.modules.update(self.old_modules)
         sys.path[:] = self.old_path
@@ -169,8 +171,8 @@ class PortableTests(unittest.TestCase):
         self.assertIn('独立小节', json.dumps(navigation, ensure_ascii=False))
         self.assertIn('needle', json.dumps(results['/source?book=ProbeBook&unit='+self.uid+'&line=1'], ensure_ascii=False))
         self.assertIn('needle', json.dumps(results['/search?q=needle&book=ProbeBook&limit=20'], ensure_ascii=False))
-        self.assertEqual(results['/runtime?book=ProbeBook'], {'initialized': False})
-        self.assertEqual(results['/summary?book=ProbeBook&scope=C1'], {'initialized': False})
+        self.assertEqual(results['/runtime?book=ProbeBook'], {'initialized': False, 'initialization': 'absent'})
+        self.assertEqual(results['/summary?book=ProbeBook&scope=C1'], {'initialized': False, 'initialization': 'absent'})
         self.assertNotIn('injected', json.dumps(results, ensure_ascii=False))
         return results
 
@@ -212,6 +214,8 @@ class PortableTests(unittest.TestCase):
             payload = {'book': 'ProbeBook', 'expected': old['sha256']} | extra
             if save == '/patch-runtime':
                 payload['revision'] = old['data']['revision']
+            else:
+                payload['expected_basis'] = old['basis_token']
             self.assertEqual(self.request(server, save, payload)[0], 200)
             self.assertEqual(self.request(server, save, payload)[0], 409)
             expected.append((route, self.request(server, route)[1]))

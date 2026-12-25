@@ -58,7 +58,9 @@ class CleanSave(unittest.TestCase):
         for source in PRODUCT.glob('workbench*.py'):
             if source.stem != 'workbench_legacy':
                 shutil.copyfile(source, self.modules / source.name)
-        shutil.copyfile(PRODUCT / 'workbench_editor.html', self.modules / 'workbench_editor.html')
+            shutil.copyfile(PRODUCT / 'workbench-editor.html', self.modules / 'workbench-editor.html')
+        shutil.copyfile(PRODUCT / 'context.js', self.modules / 'context.js')
+        shutil.copyfile(PRODUCT.parent / 'app_paths.py', self.modules / 'app_paths.py')
         self.root = self.base / 'workspace'
         self.shelf = self.root / 'Learning/LaTeXNotes'
         self.ids = {}
@@ -69,7 +71,7 @@ class CleanSave(unittest.TestCase):
         self.sessions = []
         self.addCleanup(self.stop)
         self.old_path = list(sys.path)
-        self.old_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD}
+        self.old_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD | {'app_paths'}}
         for k in self.old_modules:
             del sys.modules[k]
         sys.path[:] = [str(self.modules)] + [p for p in sys.path if Path(p or '.').resolve() != PRODUCT]
@@ -139,7 +141,7 @@ class CleanSave(unittest.TestCase):
 
     def restore(self):
         for name in list(sys.modules):
-            if name.startswith('workbench') or name in OLD:
+            if name.startswith('workbench') or name in OLD | {'app_paths'}:
                 sys.modules.pop(name, None)
         sys.modules.update(self.old_modules)
         sys.path[:] = self.old_path
@@ -196,6 +198,8 @@ class CleanSave(unittest.TestCase):
         payload = {'book': book, 'expected': old['sha256'], 'patch': patch_data} | extra
         if route == '/patch-runtime':
             payload['revision'] = old['data']['revision']
+        else:
+            payload['expected_basis'] = old['basis_token']
         self.request(server, route, payload)
         saved = self.read(server, read_route, book=book, **extra)
         before = snapshot(self.base, self.original_io)

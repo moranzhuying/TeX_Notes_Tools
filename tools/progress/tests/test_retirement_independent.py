@@ -43,6 +43,7 @@ class NewWritesAfterRetirement(portable.PortableTests):
                 old=self.request(server,route)[1]
                 payload={'book':'ProbeBook','expected':old['sha256']}|extra
                 if endpoint=='/patch-runtime': payload['revision']=old['data']['revision']
+                else: payload['expected_basis']=old['basis_token']
                 status,saved=self.request(server,endpoint,payload)
                 self.assertEqual(status,200)
                 self.assertEqual(self.request(server,endpoint,payload)[0],409)

@@ -1,12 +1,12 @@
 # 写作工作台 · 使用说明
 
-日常入口为 `workbench_launcher.py`，设计依据见 `progress_design.md`。默认只读；逐书保存和打开编辑器须分别显式授权。
+日常入口为 `workbench_launcher.py`，设计依据见 `progress-design.md`。默认只读；逐书保存和打开编辑器须分别显式授权。
 
 ---
 
 ## 总面板入口
 
-从工作区运行 `python WorkingTools/launcher.py`：
+从工作区运行 `python -X utf8 WorkingTools/src/launcher.py`，选择写作工作台。
 
 - **选项 4「写作工作台（默认只读）」**：打开前台日常配置面板 `progress/workbench_launcher.py`，检查 root、端口和 TeXstudio 路径后启动本面板托管的服务。默认端口 `7656`，默认不授权保存、初始化或调起编辑器；allow-open 须单独开启。
 - `progress/` 只有本工作台一套文件，没有并存的旧版目录，也不设旧版面板入口。
@@ -17,7 +17,7 @@
 在工作区独立启动（不打开浏览器）：
 
 ```text
-python WorkingTools/progress/workbench_server.py --root Learning/LaTeXNotes --port 7656 --no-browser
+python -X utf8 WorkingTools/tools/progress/workbench_server.py --root Learning/LaTeXNotes --port 7656 --no-browser
 ```
 
 `workbench_server.py` 仍要求显式 `--root`；日常配置面板从配置文件读取并验证根目录，不依赖当前目录猜测。独立 CLI 与日常面板默认端口均为 `7656`。独立 CLI 用 Ctrl+C 退出；日常面板选择停止或返回前会提醒保存网页输入，退出后停止自己托管的服务，不接管其它服务。
@@ -30,7 +30,13 @@ python WorkingTools/progress/workbench_server.py --root Learning/LaTeXNotes --po
 
 启动、读取、保存、报告和界面都不使用旧 JSON 或 legacy 归档，启动面板与编辑页也没有迁移或认领按钮。逐书许可属本地配置，不随代码分发，也不写入公开库。
 
-配置使用临时文件 fsync 及原子替换，配置与临时文件均 gitignore；损坏配置不自动覆盖。运行期间须先停止服务再修改配置，配置只在下次显式启动生效。隔离测试位于 `WorkingTools/progress/tests/test_gt_daily.py`，覆盖 GT runtime/review/summary、三类 409、永久 ID 替换拒绝及多书写端点（含恢复）拒绝；默认只读原测试保留。
+配置使用临时文件 fsync 及原子替换，配置与临时文件均 gitignore；损坏配置不自动覆盖。运行期间须先停止服务再修改配置，配置只在下次显式启动生效。隔离测试位于 `WorkingTools/tools/progress/tests/test_gt_daily.py`，覆盖 GT runtime/review/summary、三类 409、永久 ID 替换拒绝及多书写端点（含恢复）拒绝；默认只读原测试保留。
+
+## 继续上次写作
+
+浏览器按服务地址和书架根路径记住上次选中的书、单元、总结范围与视图。下次打开时重新核对登记，找到有效选择才恢复。位置保存在浏览器本地，只读模式可用。现有「继续正文」「继续证明」「继续总结」仍读取获授权保存的逐书工作位置。
+
+「当前写作单元」从登记正文和审核表读取注释 TODO、审核阶段、版本说明、疑点与证明稿是否存在。当前正文可复用原有 TeXstudio 授权和确认操作。交接操作按点击时重新读取并复制草稿，无剪贴板许可时选中文字供手动复制。问题汇总可进一步筛选当前单元及所属总结、当前章或全部已载入的结果。筛选仅作用于问题清单，书级统计范围不变。
 
 ## 日常外部编辑、重读与源码提示
 
@@ -61,14 +67,14 @@ POST `/open` 精确字段book/unit/confirm=true，沿用CSRF及Host/Origin；另
 若已明确授权调起编辑器，可另开独立只读服务（不停止7655/7656、不添加写权限；示例端口须空闲）：
 
 ```text
-python WorkingTools/progress/workbench_server.py --root <书架目录> --port 7657 --no-browser --allow-open --texstudio <TeXstudio可执行文件路径>
+python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <书架目录> --port 7657 --no-browser --allow-open --texstudio <TeXstudio可执行文件路径>
 ```
 
 打开该服务控制台打印的回环地址，再选择审核单位并确认打开。`--allow-open`只授权调起程序；工作台仍只读，但不限制用户在TeXstudio中自行编辑。总面板选项4的默认权限保持不变。
 
 ## 只读原型
 
-`workbench_readonly.py` 与 `workbench_readonly.html` 是独立验证入口。只读目录绑定、record/review 与源码 TODO，生成离线快照；默认未检查，不把源码有内容或旧 done 标记当审核通过。
+`workbench_readonly.py` 与 `workbench-readonly.html` 是独立验证入口。只读目录绑定、record/review 与源码 TODO，生成离线快照；默认未检查，不把源码有内容或旧 done 标记当审核通过。
 
 支持节级直接正文、标准目及附录；绑定冲突和旧记录匹配候选仅列出，不迁移、不重编号、不修改 TeX 或 Markdown。总结视图按章/§收尾展示，现行缺少总结记录时明确未登记。原型中的书籍目录命名空间仅为临时标识，不冒称永久书籍 ID 已落盘。
 
@@ -78,34 +84,36 @@ python WorkingTools/progress/workbench_server.py --root <书架目录> --port 76
 
 `workbench_store.py` 仅用标准库，提供 `init(root, book_dir)` 与 `BookStore(root, book_dir)`。打开对象只读；必须显式初始化后才有每书 `Materials/workbench/book.json` UUID 和 `runtime.json`。身份已存在不改，目录或展示缩写改变不重编号。不要对真实八书批量初始化。
 
-- `read_review(unit_id)` / `patch_review(unit_id, patch, expected)`：按登记、record 和唯一 review 行核验，仅补丁 body/source/math/proof/issues/conclusion；expected 为完整原文件 SHA256。
+- `read_review(unit_id)` / `patch_review(unit_id, patch, expected, expected_basis)`：按登记、record 和唯一 review 行核验，仅补丁 body/source/math/proof/issues/conclusion。`expected` 取读取返回的 `sha256`，`expected_basis` 取同一读取返回的 `basis_token`。
 - `read_runtime()` / `patch_runtime(patch, expected, expected_revision)`：当前位置、plan、version_basis 的强类型字段补丁；不接受整文件覆盖。
-- `create_summaries()` 显式建立章/§/附录范围表；`read_summary(scope)` / `patch_summary(scope, patch, expected)` 只接受 summary/reason。
+- `create_summaries()` 显式建立章/§/附录范围表；`read_summary(scope)` / `patch_summary(scope, patch, expected, expected_basis)` 只接受 summary/reason。摘要标识覆盖该范围登记的正文、台账及来源。
 - `list_backups()` / `restore(backup_id, expected)`：仅恢复本书备份清单内已存在的 runtime、summary 或登记审核文件，禁止任意路径或恢复身份文件。
 
 审核状态及原始 TeX/登记/record/Source SHA256 依据在同一 Markdown 原子保存（HTML 注释）。正文变化仅显示 stale，不改结论；缺依据显示 missing。改结论或疑点但不重新声明阶段，会使原依据 missing，不能冒充复核。数学通过须明确通过结论且无未决疑点。
 
+保存时在书锁内比较阅读时的依据和审批表版本。阅读后外部修改会触发冲突，页面保留输入并要求核对最新基线。已完成文字与最新审核表相同且依据过期或缺失时，可以明确确认已重审并更新该阶段依据。文件版本一致、审核表声明和独立数学复核分别呈现。
+
 保存有持久文件 OS advisory 书锁（Windows msvcrt.locking / POSIX fcntl.flock，解锁关闭句柄而不删除锁文件）、完整 SHA256 条件检查、时间/UUID 不覆盖备份、临时文件 fsync、原子替换和读后核对。失败 tmp 留证，不删除；旧 mkdir 锁目录保持不动。任何异常不返回成功；读后核对失败可能已经更改目标，应重新读取并选择备份恢复。陈旧或他人锁不自动删除。备份目录不是抗恶意篡改存储；本地有写权限者及不遵守书锁的编辑器不在协作锁保证范围内。
 
 ```text
-python WorkingTools/progress/workbench_store.py --help
-python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> init
-python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> review C05/S02
-python WorkingTools/progress/workbench_store.py --root <隔离root> --book <书目录> patch-review C05/S02 --patch '{"body":"进行中"}' --expected <完整SHA256>
+python -X utf8 WorkingTools/tools/progress/workbench_store.py --help
+python -X utf8 WorkingTools/tools/progress/workbench_store.py --root <隔离root> --book <书目录> init
+python -X utf8 WorkingTools/tools/progress/workbench_store.py --root <隔离root> --book <书目录> review C05/S02
+python -X utf8 WorkingTools/tools/progress/workbench_store.py --root <隔离root> --book <书目录> patch-review C05/S02 --patch '{"body":"进行中"}' --expected <sha256> --expected-basis <basis_token>
 ```
 
 保存模块不提供 TeX 编辑接口；HTTP/UI 由下述独立服务提供。初始化须显式操作；旧数据迁移已退役，不能执行。
 
 ## 独立HTTP/UI（隔离验收阶段）
 
-`workbench_server.py` + `workbench_editor.html` 自带 HTTP 与保存逻辑。默认只读；`--allow-write` 与重复 `--write-book <已登记目录名>` 同时指定才授权该书，初始化还需网页明确确认。是否可保存由当前启动许可决定，未初始化书不会因读取而自动初始化。
+`workbench_server.py` + `workbench-editor.html` 自带 HTTP 与保存逻辑。默认只读；`--allow-write` 与重复 `--write-book <已登记目录名>` 同时指定才授权该书，初始化还需网页明确确认。是否可保存由当前启动许可决定，未初始化书不会因读取而自动初始化。
 
 ```text
-python WorkingTools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser
-python WorkingTools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser --allow-write --write-book Book
+python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser
+python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <隔离root> --port 7655 --no-browser --allow-write --write-book Book
 ```
 
-仅绑定127.0.0.1；退出仅CLI中断，无网页关闭接口。GET `/data` 实时只读扫描而不保存快照；GET `/review?book=&unit=`、`/runtime?book=`、`/summary?book=&scope=`、`/backups?book=`。POST `/init`、`/patch-review`、`/patch-runtime`、`/create-summaries`、`/patch-summary`、`/restore` 接收精确JSON字段；init/create/restore要求confirm=true，补丁/恢复要求expected完整SHA256，runtime额外要求revision。400输入、403授权、409冲突、500持久化或读取失败。
+仅绑定 127.0.0.1，关闭服务由 CLI 控制。GET `/data` 实时只读扫描，当前单位任务使用 `/unit-tasks?book=&unit=`。GET `/review?book=&unit=`、`/runtime?book=`、`/summary?book=&scope=`、`/backups?book=`。POST `/init`、`/patch-review`、`/patch-runtime`、`/create-summaries`、`/patch-summary`、`/restore` 接收精确 JSON 字段。初始化、创建与恢复需 `confirm=true`。补丁和恢复需完整 `expected`，runtime 还需 `revision`，审核和总结还需同次读取返回的 `basis_token` 作为 `expected_basis`。400 表示输入问题，403 表示未授权，409 表示冲突，500 表示持久化或读取失败。
 
 精确Host/Origin、POST必需Origin与进程随机CSRF header、定长application/json最多65536字节、无CORS、no-store；仅根页面可静态访问。GET不建立锁和目录。页面展示missing/stale；冲突刷新基线但保留输入，必须明确重试；失败或无响应不显示成功。锁沿用保存层持久句柄，不删除。
 
@@ -116,7 +124,7 @@ HTTP/UI 验收应覆盖默认只读、显式许可、版本冲突和保存失败
 可启动完整隔离交互演示（fixture Book 已初始化，Other 不在白名单；并非真实八书）：
 
 ```text
-python WorkingTools/progress/workbench_server.py --root <隔离fixture书架目录> --port 7655 --no-browser --allow-write --write-book Book
+python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <隔离fixture书架目录> --port 7655 --no-browser --allow-write --write-book Book
 ```
 
 浏览器打开控制台打印的回环地址，结束用 Ctrl+C。只读演示把 root 改为同目录下的 `readonly` 并去掉 allow-write / write-book。不要直接双击 `editor.html` 冒充在线保存；本工具不提供静态假保存页面。
@@ -131,7 +139,9 @@ python WorkingTools/progress/workbench_server.py --root <隔离fixture书架目�
 
 ## 首页轻量导航（2026-10-10）
 
-独立编辑页首屏使用实时 GET `/navigation`，不读全量正文/record，不宣称完成审核；仅登记入口、路径存在及边界、review 标题和冲突提示。显式「执行全量审计」调用原完整 `/data`，完成仅表示现行登记绑定扫描，不表示数学、原书目录或已保存版本依据核验。错误入口、重复绑定及越界链接失败关闭，不静默隐藏。
+独立编辑页首屏使用实时 GET `/navigation` 读取登记、路径边界、审核关联和可用标题。无法静态确定的 LaTeX 输入路径显示来源与行号，登记单元仍可打开。空书显示未登记单元。单书失配或越界入口单独报告，其他书继续读取。审核行在导航、聚合、详情和写入间使用同一关联判据。非 LF 审核文件可读取，保持原字节并禁止写入。只有身份、缺运行状态的书在明确授权后可补完整。
+
+「执行全量审计」调用 `/data`。完整审计状态仅覆盖现行登记绑定，未能扫描的书单独报告。数学复核、原书目录和已保存版本依据需分别核对。重复总结范围不计入已验证成果，汇总显示具体冲突。
 
 「刷新基线」重新获取导航和详情，更新新增/消失书及单位列表，同书输入保留；刷新后旧审计标为须重跑。无跨请求导航缓存，POST 锁内 fresh 核验保持。完整扫描仍有 I/O 开销，拆分首屏不等于完整扫描加速。
 

@@ -43,18 +43,30 @@ def search(server, query, book='', limit='100'):
     if not isinstance(book, str):
         raise StoreError('book须为字符串')
     from workbench_readonly import discover
-    names = [book] if book else [p.name for p in discover(server.root)]
+    diagnostics = []
+    names = [book] if book else [p.name for p in discover(server.root, diagnostics)]
     total = 0
     results = []
     for name in names:
         store = server.store(name, request_read=True)
-        for unit in registered(store):
+        try:
+            units = registered(store)
+        except (StoreError, OSError, UnicodeError) as exc:
+            if book:
+                raise
+            diagnostics.append({'book': name, 'error': str(exc)})
+            continue
+        for unit in units:
             path = store.path(unit['tex_path'])
             if path.suffix.lower() != '.tex':
                 raise StoreError('登记文件不是TeX')
-            raw = path.read_bytes()
+            try:
+                raw = path.read_bytes()
+                text = raw.decode('utf-8-sig')
+            except (OSError, UnicodeError) as exc:
+                diagnostics.append({'book': name, 'unit': unit['id'], 'error': str(exc)})
+                continue
             snapshot = hashlib.sha256(raw).hexdigest()
-            text = raw.decode('utf-8-sig')
             if not all(w in text.lower() for w in words):
                 continue
             total += 1
@@ -70,7 +82,7 @@ def search(server, query, book='', limit='100'):
                         break
             results.append({'book': name, 'unit': unit['id'], 'title': unit['title'],
                             'path': unit['tex_path'], 'sha256': snapshot, 'hits': hits})
-    return {'terms': words, 'total': total, 'results': results, 'truncated': total > len(results),
+    return {'terms': words, 'total': total, 'results': results, 'truncated': total > len(results), 'conflicts': diagnostics,
             'scope': '已登记TeX实时读取；同文件AND可不同行；不代表审核'}
 
 
@@ -101,21 +113,43 @@ def stage_counts(rows, stage):
             'stale': sum(r['basis'].get(stage) == 'stale' for r in applicable)}
 
 
+def source_todos(text):
+    from workbench_tex import strip_comment
+    for number, line in enumerate(text.splitlines(), 1):
+        start = len(strip_comment(line))
+        if start != len(line):
+            match = re.search(r'\bTODO\b\s*[:：]?\s*(.*)', line[start:], re.I)
+            if match:
+                yield number, match[1] or '未编号TODO'
+
+
+def unit_tasks(store, uid):
+    from workbench_daily import registered_tex
+    unit, path = registered_tex(store, uid)
+    material = 'Materials/' + unit['id']
+    todos = [{'line': line, 'text': text} for line, text in source_todos(path.read_text(encoding='utf-8-sig'))]
+    try:
+        review = store.read_review(uid)
+    except (StoreError, OSError, UnicodeError) as exc:
+        review = {'error': str(exc)}
+    row = review.get('row', {})
+    proof = material + '/proof.md'
+    record = material + '/record.md'
+    return {'book': store.book.name, 'unit': uid, 'tex_path': unit['tex_path'], 'todos': todos,
+            'proof': {'path': proof, 'exists': store.path(proof).is_file(),
+                      'state': row.get(ro.STAGES['proof'], '未登记')},
+            'record': {'path': record, 'exists': store.path(record).is_file()},
+            'review': {'states': {stage: row.get(label, '未登记') for stage, label in ro.STAGES.items() if stage != 'summary'},
+                       'basis_status': review.get('basis_status', {}), 'issues': row.get('疑点', ''),
+                       'conclusion': row.get('结论', ''), 'error': review.get('error'),
+                       'independent_review': '须查独立复核记录，本面板不判定'}}
+
+
 def aggregate_book(store):
     nav = store.navigation()
     initialized = nav['initialized']
     units = store._catalog()
-    reviews = store._review_index()
-    store._request_reviews = reviews
     hashes = {}
-    def basis(selected):
-        paths = {u[k] for u in selected for k in ('tex', 'entry', 'record')}
-        if store.path('Source.md').is_file():
-            paths.add('Source.md')
-        for path in paths:
-            if path not in hashes:
-                hashes[path] = hashlib.sha256(store.path(path).read_bytes()).hexdigest()
-        return {p: hashes[p] for p in sorted(paths)}
     issues, rows, conflicts = [], [], list(nav['conflicts'])
     def issue(uid, origin, text, path, line=None, stage=None):
         rid = re.search(r'\bR\d+\b', text)
@@ -129,7 +163,7 @@ def aggregate_book(store):
             p, text, number, _, _, row = store._review(unit)
             states = {k: row.get(ro.STAGES[k], '未登记') for k in states}
             markers = store._markers(text) if initialized else {}
-            current = basis([unit]) if markers else None
+            current = store._basis([unit], hashes) if any((uid, stage) in markers for stage in states) else None
             for stage in states:
                 saved = markers.get((uid, stage))
                 if saved and saved[1].get('basis') is not None:
@@ -140,38 +174,48 @@ def aggregate_book(store):
             for stage, value in states.items():
                 if value in {'待补', '待修订', '有疑点'}:
                     issue(uid, '阶段状态', ro.STAGES[stage] + '：' + value, p.relative_to(store.book).as_posix(), number + 1, stage)
-        except StoreError as exc:
-            conflicts.append({'unit': uid, 'error': str(exc)})
+        except (StoreError, OSError, UnicodeError) as exc:
+            if not any(item.get('unit_id') == uid and item.get('error') == str(exc) for item in conflicts):
+                conflicts.append({'unit_id': uid, 'error': str(exc)})
         rows.append({'unit': uid, 'states': states, 'basis': evidence})
         path = store.path(unit['tex'])
-        for number, line in enumerate(path.read_bytes().decode('utf-8-sig').splitlines(), 1):
-            comment = re.search(r'(?<!\\)%', line)
-            todo = re.search(r'\bTODO\b\s*[:：]?\s*(.*)', line[comment.start():], re.I) if comment else None
-            if todo:
-                issue(uid, '源码TODO', todo[1] or '未编号TODO', unit['tex'], number)
+        for number, todo in source_todos(path.read_text(encoding='utf-8-sig')):
+            issue(uid, '源码TODO', todo, unit['tex'], number)
     summary_rows = []
     summary_path = store.path('Materials/workbench/summaries.md')
     if summary_path.is_file():
         text = summary_path.read_bytes().decode('utf-8')
-        markers = store._markers(text) if initialized else {}
-        seen = set()
+        try:
+            markers = store._markers(text) if initialized else {}
+        except StoreError as exc:
+            markers = {}
+            conflicts.append({'code': 'summary_markers_invalid', 'error': str(exc)})
+        by_scope = {}
         allowed = store._scopes(units)
-        for line in text.splitlines():
+        for number, line in enumerate(text.splitlines(), 1):
             cells = [v.strip() for v in line.split('|')[1:-1]]
             if len(cells) != 3 or cells[0] not in allowed:
                 continue
             scope, state, _ = cells
-            if scope in seen:
-                raise StoreError('总结scope重复')
-            seen.add(scope)
+            by_scope.setdefault(scope, []).append((number, state))
+        for scope, matches in by_scope.items():
+            if len(matches) != 1:
+                conflicts.append({'code': 'summary_scope_duplicate', 'unit_id': scope,
+                                  'lines': [line for line, _ in matches], 'error': '总结范围重复'})
+                continue
+            number, state = matches[0]
             saved = markers.get((scope, 'summary'))
             ev = 'missing'
             if saved and saved[1].get('basis') is not None:
-                current = basis([u for uid, u in units.items() if uid == scope or uid.startswith(scope + '/')])
-                ev = 'current' if saved[1]['basis'] == current else 'stale'
+                try:
+                    current = store._basis([u for uid, u in units.items() if uid == scope or uid.startswith(scope + '/')], hashes)
+                except (StoreError, OSError) as exc:
+                    conflicts.append({'code': 'summary_basis_unavailable', 'unit_id': scope, 'error': str(exc)})
+                else:
+                    ev = 'current' if saved[1]['basis'] == current else 'stale'
             summary_rows.append({'unit': scope, 'states': {'summary': state}, 'basis': {'summary': ev}})
             if state in {'待补', '待修订'}:
-                issue(scope, '总结状态', '总结导引：' + state, 'Materials/workbench/summaries.md', stage='summary')
+                issue(scope, '总结状态', '总结导引：' + state, 'Materials/workbench/summaries.md', number, stage='summary')
     runtime = store.read_runtime()['data'] if initialized else {}
     groups = {}
     for item in issues:
@@ -181,6 +225,7 @@ def aggregate_book(store):
         if len({v['text'] for v in refs}) > 1:
             conflicts.append({'code': 'todo_number_conflict', 'book': store.book.name, 'id': rid})
     return {'book': store.book.name, 'units': len(units), 'initialized': initialized,
+            'registration_status': nav['registration_status'], 'initialization': nav['initialization'],
             'stages': {k: stage_counts(rows, k) for k in list(ro.STAGES)[:4]},
             'summary': {level: stage_counts([r for r in summary_rows if ('/' in r['unit']) == (level == 'section')], 'summary') for level in ('chapter', 'section')},
             'summary_scopes': [r['unit'] for r in summary_rows], 'issues': issues, 'conflicts': conflicts,
@@ -192,8 +237,16 @@ def aggregate_book(store):
 def aggregate(server, book):
     if not isinstance(book, str):
         raise StoreError('book须为字符串，空字符串代表全书架')
-    names = [book] if book else [p.name for p in ro.discover(server.root)]
-    return {'books': [aggregate_book(server.store(n, request_read=True)) for n in names],
+    conflicts, books = [], []
+    names = [book] if book else [p.name for p in ro.discover(server.root, conflicts)]
+    for name in names:
+        try:
+            books.append(aggregate_book(server.store(name, request_read=True)))
+        except (StoreError, OSError, UnicodeError) as exc:
+            if book:
+                raise
+            conflicts.append({'book': name, 'error': str(exc)})
+    return {'books': books, 'conflicts': conflicts,
             'generated_at': datetime.now(timezone.utc).isoformat(),
             'privacy': '旧legacy备注和原始全文不读取、不导出；审核结论不混入未决问题；未检查不是欠账或通过',
             'readonly': True}
@@ -203,6 +256,8 @@ def markdown(data):
     def escape(value):
         return str(value).replace('|', '\\|').replace('\n', ' ').replace('\r', ' ')
     lines = ['# 写作工作台进度报告', '', data['privacy'], '', '范围：全书登记单位；没有单一总完成率。', '']
+    for conflict in data.get('conflicts', []):
+        lines.append(f"- 读取失败 · {escape(conflict['book'])} · {escape(conflict['error'])}")
     for book in data['books']:
         lines += ['## ' + book['book'], '', book['plan_scope'], '', book['summary_scope'], '',
                   '| 阶段 | 适用分母 | 声明完成 | 版本核验完成 | 缺basis | stale | 状态计数 |',

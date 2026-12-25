@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),assert=require('assert'),{JSDOM}=require('jsdom');
-const html=fs.readFileSync(require('path').join(__dirname,'../workbench_editor.html'),'utf8');
+const html=fs.readFileSync(require('path').join(__dirname,'../workbench-editor.html'),'utf8');
 const handler=html.split('\n').find(s=>s.startsWith("$('hitOpenTex').onclick="));
 (async()=>{const dom=new JSDOM('<button id="hitOpenTex"></button>');const w=dom.window;let submitted,notice;const hit={book:'Book',unit:'C01',path:'中文 空格 & [合法] #定位.tex',line:17,sha256:'a'.repeat(64)};
 const run=new Function('$','safe','selectedHit','catalog','busy','api','confirm','msg',handler+";return $('hitOpenTex').onclick();");

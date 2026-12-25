@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import secrets
 import threading
-import time
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
@@ -17,9 +16,7 @@ from workbench_store import BookStore, Conflict, StoreError, HASH
 
 LIMIT = 65536
 #: 只读展示的许可缓存时长（秒）。写操作不受影响，始终实时核验。
-PERMISSION_TTL = 2.0
 #: 目录快照缓存时长（秒）；POST 成功后立即失效，不影响保存后的读回
-CATALOG_TTL = 2.0
 #: 同时处理的请求上限，超出直接 503，避免一次刷新把线程数打满
 CONCURRENCY = 16
 
@@ -44,26 +41,19 @@ class Server(ThreadingHTTPServer):
         self.shelf = self.root / 'Learning/LaTeXNotes' if (self.root / 'Learning/LaTeXNotes').is_dir() else self.root
         self.allow_open = allow_open
         self.open_lock = threading.RLock()
+        self.previews = {}
         self.texstudio = pdf.executable(texstudio, 'texstudio') if texstudio else None
         self.allow_write = allow_write
         self.write_books = set(write_books)
         self.token = secrets.token_urlsafe(32)
         self.session_id = secrets.token_hex(16)
         self.changes = daily.Changes(self.root, ro.discover)
-        # 只读展示用的许可缓存：(单调时间, allowed, books)
-        # 每次请求都重扫整个 root 太贵；写操作不走缓存，仍然实时核验。
-        self._perm_cache = None
-        self._perm_lock = threading.Lock()
-        # 目录快照缓存：一次页面加载会多次请求 /data，全量扫描不必重复做。
-        # POST 成功后立刻失效，保存后读回不会拿到旧快照。
-        self._catalog_cache = None
-        self._catalog_lock = threading.Lock()
         # 并发上限：ThreadingHTTPServer 默认每连接一线程，浏览器一次刷新就能开十几个
         self._slots = threading.BoundedSemaphore(CONCURRENCY)
         super().__init__(('127.0.0.1', port), Handler)
         self.origin = 'http://127.0.0.1:' + str(self.server_port)
         self.host = '127.0.0.1:' + str(self.server_port)
-        known = {p.name for p in ro.discover(self.root)}
+        known = {p.name for p in ro.discover(self.root, [])}
         if self.write_books - known or (self.write_books and not allow_write):
             self.server_close()
             raise InputError('写白名单须为已登记书名且同时指定--allow-write')
@@ -72,64 +62,59 @@ class Server(ThreadingHTTPServer):
         validator = getattr(self, 'write_validator', None)
         if validator is None:
             return self.allow_write, self.write_books
-        now = time.monotonic()
-        with self._perm_lock:
-            cached = self._perm_cache
-            if cached is not None and now - cached[0] < PERMISSION_TTL:
-                return cached[1], set(cached[2])
         try:
             allowed, books = validator()
         except (ValueError, OSError):
             allowed, books = False, set()
-        with self._perm_lock:
-            self._perm_cache = (now, allowed, frozenset(books))
         return allowed, set(books)
 
     def catalog(self):
-        now = time.monotonic()
-        with self._catalog_lock:
-            cached = self._catalog_cache
-            if cached is not None and now - cached[0] < CATALOG_TTL:
-                return cached[1]
-        data = self._build_catalog()
-        with self._catalog_lock:
-            self._catalog_cache = (now, data)
-        return data
-
-    def invalidate_catalog(self):
-        with self._catalog_lock:
-            self._catalog_cache = None
-
-    def _build_catalog(self):
         allowed, books = self.effective_permission()
-        data = ro.scan(self.root)
-        data['audit_completed'] = True
-        data['audit_scope'] = '全量现行登记绑定扫描；不代表数学审核、原书目录核定或已保存版本依据核验'
+        data = ro.scan(self.root, book_paths=())
+        problems = []
+        for book in ro.discover(self.root, problems):
+            try:
+                result = ro.scan(self.root, book_paths=(book,))
+                store = BookStore(self.shelf, book.name, request_read=True)
+                for item in result['books']:
+                    item['initialization'] = store.initialization()
+                    item['initialized'] = item['initialization'] == 'ready'
+                    item['writable'] = allowed and item['name'] in books
+                    item['scopes'] = sorted(store._scopes(store._catalog()))
+                data['books'].extend(result['books'])
+                data['conflicts'].extend(result['conflicts'])
+            except (StoreError, OSError, UnicodeError) as exc:
+                problems.append({'code': 'book_audit_failed', 'book': book.name, 'error': str(exc)})
+        data['conflicts'].extend(problems)
+        ro.summarize_scan(data)
+        data['book_errors'] = problems
+        data['audit_completed'] = not problems
+        data['audit_scope'] = '现行登记绑定扫描；数学审核、原书目录核定及已保存版本依据另行核验'
         data['readonly'] = not allowed
         data['write_books'] = sorted(books)
         data['states'] = {k: sorted(v) for k, v in ro.KNOWN.items()}
-        for book in data['books']:
-            store = BookStore(self.shelf, book['name'])
-            book['initialized'] = store.path('Materials/workbench/book.json').is_file()
-            book['writable'] = allowed and book['name'] in books
-            book['scopes'] = sorted(store._scopes(store._catalog()))
         return data
 
     def navigation(self):
         allowed, permitted = self.effective_permission()
-        books = []
-        for path in ro.discover(self.root):
-            book = BookStore(self.shelf, path.name).navigation()
+        books, problems = [], []
+        for path in ro.discover(self.root, problems):
+            try:
+                book = BookStore(self.shelf, path.name, request_read=True).navigation()
+            except (StoreError, OSError, UnicodeError) as exc:
+                problems.append({'code': 'book_navigation_failed', 'book': path.name, 'error': str(exc)})
+                continue
             book['writable'] = allowed and path.name in permitted
             books.append(book)
         return {'schema_version': 1, 'audit_completed': False,
                 'audit_scope': '轻量登记导航；未全量核验TeX、record、资料或版本依据',
                 'readonly': not allowed, 'write_books': sorted(permitted),
                 'allow_open': self.allow_open,
-                'states': {k: sorted(v) for k, v in ro.KNOWN.items()}, 'books': books}
+                'states': {k: sorted(v) for k, v in ro.KNOWN.items()}, 'books': books,
+                'conflicts': problems}
 
     def store(self, name, *, request_read=False):
-        if not isinstance(name, str) or name not in {p.name for p in ro.discover(self.root)}:
+        if not isinstance(name, str) or name not in {p.name for p in ro.discover(self.root, [])}:
             raise InputError('未知书或越界书名')
         return BookStore(self.shelf, name, request_read=request_read)
 
@@ -191,7 +176,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.scheme or url.netloc or url.fragment:
                 raise InputError('请求路径不合法')
             if not post and url.path == '/' and not url.query:
-                page = Path(__file__).with_name('workbench_editor.html').read_text(encoding='utf-8')
+                page = Path(__file__).with_name('workbench-editor.html').read_text(encoding='utf-8')
+                context = Path(__file__).with_name('context.js')
+                if context.is_file():
+                    page = page.replace('/*__UNIT_CONTEXT__*/', context.read_text(encoding='utf-8'))
                 return self.reply(200, page.replace('__CSRF__', self.server.token), True)
             if not post and url.path == '/session' and not url.query:
                 allowed, permitted = self.server.effective_permission()
@@ -231,6 +219,10 @@ class Handler(BaseHTTPRequestHandler):
                 if any(len(v) != 1 for v in query.values()):
                     raise InputError('重复query')
                 args = {k: v[0] for k, v in query.items()}
+            if ((not post and url.path in {'/unit-context', '/original-pdf', '/chapter-pdf'})
+                    or (post and url.path == '/chapter-preview')):
+                import workbench_context
+                return workbench_context.dispatch(self, url.path, args)
             if not post and url.path == '/changes':
                 if set(args) not in ({'since'}, {'since', 'force'}):
                     raise InputError('字段缺失或多余')
@@ -241,6 +233,10 @@ class Handler(BaseHTTPRequestHandler):
                 if set(args) != {'book', 'unit'}:
                     raise InputError('字段缺失或多余')
                 return self.reply(200, daily.participation(self.server.store(args['book'], request_read=True), args['unit']))
+            if not post and url.path == '/unit-tasks':
+                if set(args) != {'book', 'unit'}:
+                    raise InputError('字段缺失或多余')
+                return self.reply(200, features.unit_tasks(self.server.store(args['book'], request_read=True), args['unit']))
             if not post and url.path == '/api/pdfcontent':
                 if set(args) != {'book', 'offset', 'stamp'}:
                     raise InputError('字段缺失或多余')
@@ -291,19 +287,21 @@ class Handler(BaseHTTPRequestHandler):
                     result = features.source(self.server.store(args['book'], request_read=True), args['unit'], args['line'])
                 return self.reply(200, result)
             schemas = {'/review': {'book', 'unit'}, '/runtime': {'book'}, '/summary': {'book', 'scope'}, '/backups': {'book'},
-                       '/init': {'book', 'confirm'}, '/patch-review': {'book', 'unit', 'patch', 'expected'},
+                       '/init': {'book', 'confirm'}, '/patch-review': {'book', 'unit', 'patch', 'expected', 'expected_basis'},
                        '/patch-runtime': {'book', 'patch', 'expected', 'revision'}, '/create-summaries': {'book', 'confirm'},
-                       '/patch-summary': {'book', 'scope', 'patch', 'expected'}, '/restore': {'book', 'backup_id', 'expected', 'confirm'}}
+                       '/patch-summary': {'book', 'scope', 'patch', 'expected', 'expected_basis'}, '/restore': {'book', 'backup_id', 'expected', 'confirm'}}
             reads = {'/review', '/runtime', '/summary', '/backups'}
             if url.path not in schemas or (url.path in reads) == post:
                 return self.reply(404, {'error': '接口不存在'})
-            if set(args) != schemas[url.path]:
+            optional_legacy = {'expected_basis'} if post and url.path in {'/patch-review', '/patch-summary'} else set()
+            if set(args) not in (schemas[url.path], schemas[url.path] - optional_legacy):
                 raise InputError('字段缺失或多余')
             store = self.server.store(args['book'], request_read=not post)
-            initialized = store.path('Materials/workbench/book.json').is_file()
+            initialization = store.initialization()
+            initialized = initialization == 'ready'
             minimal = not post and not initialized
             ids = store.registered_ids() if minimal and ('unit' in args or 'scope' in args) else None
-            if 'unit' in args:
+            if not post and 'unit' in args:
                 if not isinstance(args['unit'], str):
                     raise InputError('unit须为字符串')
                 if minimal:
@@ -311,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise InputError('单位未登记')
                 else:
                     store._unit(args['unit'])
-            if 'scope' in args and (not isinstance(args['scope'], str) or args['scope'] not in store._scopes(ids if minimal else store._catalog())):
+            if not post and 'scope' in args and (not isinstance(args['scope'], str) or args['scope'] not in store._scopes(ids if minimal else store._catalog())):
                 raise InputError('未知总结范围')
             if post:
                 if not self.server.allow_write or args['book'] not in self.server.write_books:
@@ -326,8 +324,12 @@ class Handler(BaseHTTPRequestHandler):
                         raise Denied(f'保存许可核验失败：{exc}') from exc
                 if 'confirm' in args and args['confirm'] is not True:
                     raise InputError('必须显式确认')
+                if ('unit' in args and not isinstance(args['unit'], str)) or ('scope' in args and not isinstance(args['scope'], str)):
+                    raise InputError('unit和scope须为字符串')
                 if 'expected' in args and (not isinstance(args['expected'], str) or not HASH.fullmatch(args['expected'])):
                     raise InputError('expected须为完整SHA256')
+                if optional_legacy and (not isinstance(args.get('expected_basis'), str) or not HASH.fullmatch(args['expected_basis'])):
+                    raise InputError('expected_basis须为GET返回的完整basis_token')
                 if 'patch' in args and not isinstance(args['patch'], dict):
                     raise InputError('patch须为对象')
                 if 'revision' in args and type(args['revision']) is not int:
@@ -337,26 +339,23 @@ class Handler(BaseHTTPRequestHandler):
                 elif url.path == '/create-summaries':
                     result = store.create_summaries()
                 elif url.path == '/patch-review':
-                    result = store.patch_review(args['unit'], args['patch'], args['expected'])
+                    result = store.patch_review(args['unit'], args['patch'], args['expected'], args['expected_basis'])
                 elif url.path == '/patch-runtime':
                     result = store.patch_runtime(args['patch'], args['expected'], args['revision'])
                 elif url.path == '/patch-summary':
-                    result = store.patch_summary(args['scope'], args['patch'], args['expected'])
+                    result = store.patch_summary(args['scope'], args['patch'], args['expected'], args['expected_basis'])
                 else:
                     result = store.restore(args['backup_id'], args['expected'])
             elif url.path == '/review':
                 result = store.read_review(args['unit'])
-            elif not store.path('Materials/workbench/book.json').is_file():
-                result = {'initialized': False}
+            elif not initialized:
+                result = {'initialized': False, 'initialization': initialization}
             elif url.path == '/runtime':
                 result = store.read_runtime()
             elif url.path == '/summary':
                 result = store.read_summary(args['scope']) if store.path('Materials/workbench/summaries.md').is_file() else {'missing': True}
             else:
                 result = store.list_backups()
-            if post:
-                # 写成功即失效目录快照，避免保存后读回拿到旧数据
-                self.server.invalidate_catalog()
             self.reply(200, result)
         except (ConnectionError, BrokenPipeError):
             # 页面关闭或取消请求后连接已断开，不再尝试向同一连接发送错误响应。

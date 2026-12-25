@@ -17,7 +17,7 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 
 WS = Path(__file__).resolve().parents[4]
-PRODUCT = WS / 'WorkingTools/src/progress'
+PRODUCT = WS / 'WorkingTools/tools/progress'
 OUT = WS / 'outputs/no_legacy_acceptance_20261013/ui'
 OLD = {'progress', 'progress_ui', 'workbench_legacy'}
 
@@ -58,7 +58,7 @@ def main():
     before = hashes()
     result['protected_hash_count'] = len(before)
     servers = []
-    saved_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD}
+    saved_modules = {k: v for k, v in sys.modules.items() if k.startswith('workbench') or k in OLD | {'app_paths'}}
     saved_path = sys.path[:]
     finder = RejectOld()
     original_builtin, original_io = builtins.open, io.open
@@ -83,7 +83,9 @@ def main():
             for source in PRODUCT.glob('workbench*.py'):
                 if source.stem != 'workbench_legacy':
                     shutil.copyfile(source, runtime / source.name)
-            shutil.copyfile(PRODUCT / 'workbench_editor.html', runtime / 'workbench_editor.html')
+            shutil.copyfile(PRODUCT / 'workbench-editor.html', runtime / 'workbench-editor.html')
+            shutil.copyfile(PRODUCT / 'context.js', runtime / 'context.js')
+            shutil.copyfile(PRODUCT.parent / 'app_paths.py', runtime / 'app_paths.py')
             root = base / 'workspace'; book = root / 'Learning/LaTeXNotes/ProbeBook'
             (book / 'Materials/C1/S1/N1').mkdir(parents=True)
             (book / 'Materials/C1/S1/N2').mkdir()
@@ -287,7 +289,7 @@ def main():
             server.shutdown(); server.server_close(); thread.join(10)
         result['owned_servers_stopped'] = all(not thread.is_alive() for _,thread in servers)
         for name in list(sys.modules):
-            if name.startswith('workbench') or name in OLD: sys.modules.pop(name, None)
+            if name.startswith('workbench') or name in OLD | {'app_paths'}: sys.modules.pop(name, None)
         sys.modules.update(saved_modules); sys.path[:] = saved_path
         if finder in sys.meta_path: sys.meta_path.remove(finder)
         result['protected_hash_unchanged'] = before == hashes()

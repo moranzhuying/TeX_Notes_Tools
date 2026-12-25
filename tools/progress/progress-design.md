@@ -28,7 +28,7 @@ PDF书根main.pdf流读、单Range、固定pdftotext文本层定位并清楚降�
 
 ## 2026-10-10 已确认的新工作台方向
 
-工作台先以独立只读适配层 `workbench_readonly.py` 与静态页面 `workbench_readonly.html` 验证绑定与审核语义，不写入笔记或任何旧标记。
+工作台先以独立只读适配层 `workbench_readonly.py` 与静态页面 `workbench-readonly.html` 验证绑定与审核语义，不写入笔记或任何旧标记。
 
 - 现行资料目录绑定与 record/review 交叉核验；支持目、节级直接正文与附录，冲突显式列出，不猜补身份。
 - review.md 为阶段审核权威，默认未检查；正文、来源对照、数学审核、证明回填独立，总结主要在章/§层面。TeX 有内容不代表审核完成。
@@ -49,7 +49,7 @@ PDF书根main.pdf流读、单Range、固定pdftotext文本层定位并清楚降�
 
 ## 2026-10-10 独立HTTP/UI隔离阶段
 
-新入口workbench_server.py/workbench_editor.html：回环127.0.0.1、默认只读、启动allow-write加逐书write-book白名单；网页init再次确认。未初始化GET不创建任何目录/锁。最新catalog只读扫描不落盘，永久身份仍为书内UUID而非展示目录名。
+新入口workbench_server.py/workbench-editor.html：回环127.0.0.1、默认只读、启动allow-write加逐书write-book白名单；网页init再次确认。未初始化GET不创建任何目录/锁。最新catalog只读扫描不落盘，永久身份仍为书内UUID而非展示目录名。
 
 精确Host及Origin；POST要求同源Origin、随机进程CSRF自定义header和定长JSON≤65536字节。无CORS、no-store、无任意静态文件服务、无网页退出接口。读写复用BookStore，400/403/409/500分开；错误及响应丢失不冒称成功。冲突保留编辑输入、刷新SHA256/revision基线，明确提示用户核对后重新点击，不自动覆盖。
 
