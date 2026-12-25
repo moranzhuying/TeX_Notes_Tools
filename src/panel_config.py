@@ -8,6 +8,7 @@ panel_config.py — 面板的持久化配置与内置帮助文本
 """
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -49,21 +50,33 @@ def load():
 
 
 def save(data):
-    """写配置。写不了（只读目录等）也不能让面板崩。"""
+    """原子替换设置文件，失败时保留上次成功保存的版本。"""
+    candidate = None
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8", newline="") as fh:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                         dir=CONFIG_PATH.parent, prefix="panel-", suffix=".tmp",
+                                         delete=False) as fh:
+            candidate = Path(fh.name)
             json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        candidate.replace(CONFIG_PATH)
         return True
-    except OSError:
+    except (OSError, TypeError, ValueError):
         return False
+    finally:
+        if candidate is not None:
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def update(**kwargs):
     """改若干项并落盘。"""
     data = load()
     data.update(kwargs)
-    save(data)
-    return data
+    return save(data)
 
 
 # ---------------------------------------------------------------- 内置帮助
@@ -71,7 +84,7 @@ def update(**kwargs):
 #: 帮助正文（HTML 片段）。用 HTML 而非 Markdown：Qt 的 Markdown 解析器
 #: 只支持标题/粗体/代码块，列表与表格的样式几乎不可调。
 HELP_HTML = """
-<p class="lead">本面板把工作区里的 16 个笔记维护工具收在一起。左边按用途分组，
+<p class="lead">本面板汇总笔记写作与维护工具。左边按用途分组，
 右边是卡片，点卡片上的<b>打开</b>进工具页：选操作、填参数、点<b>执行</b>，
 结果直接显示在下方。</p>
 

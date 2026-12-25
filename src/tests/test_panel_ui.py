@@ -11,10 +11,16 @@
 3. 默认列宽按内容算、末列补足，用户拖过之后刷新不重置；
 4. 「清空」清掉结果但不打断任务。
 """
+import json
 import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import urlopen
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -23,8 +29,11 @@ sys.path.insert(0, str(SRC))
 
 import panel_config as cfg  # noqa: E402
 
-# 配置写到临时文件，别动真的 _panel_config.json
-cfg.CONFIG_PATH = Path(tempfile.mkdtemp(prefix="panel-test-")) / "_panel_config.json"
+# 配置与 PID 都落在独立测试目录。
+test_root = SRC.parent.parent / "tmp" / "build"
+test_root.mkdir(parents=True, exist_ok=True)
+test_dir = tempfile.TemporaryDirectory(prefix="panel-test-", dir=test_root)
+cfg.CONFIG_PATH = Path(test_dir.name) / "settings" / "panel-config.json"
 
 import panel_actions  # noqa: E402
 import panel_qt  # noqa: E402
@@ -42,10 +51,13 @@ def check(name, cond, detail=""):
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 # ---------- 1. 单实例 ----------
-first = panel_qt._claim_single_instance()
-second = panel_qt._claim_single_instance()
-check("单实例：第一次拿到锁", first is True)
-check("单实例：第二次被拒", second is False)
+if os.name == "nt":
+    panel_qt.MUTEX_NAME += f"-test-{os.getpid()}"
+    os.environ.pop("PANEL_ALLOW_MULTI", None)
+    first = panel_qt._claim_single_instance()
+    second = panel_qt._claim_single_instance()
+    check("单实例：第一次拿到锁", first is True)
+    check("单实例：第二次被拒", second is False)
 
 # ---------- 2~4. 主窗口 ----------
 win = panel_qt.MainWindow()
@@ -56,7 +68,7 @@ win.open_panel("16")
 panel = win._panels.get("16")
 check("打开工具页并建了面板", panel is not None)
 
-panel.widgets["keep"].setText("37")
+panel.widgets["interval"].setText("37")
 panel._show_result("[2026-11-15 18:30:00][123][INFO] 启动 第一次运行\n"
                    "[2026-11-15 18:30:05][123][INFO] 提交完成 3 个文件\n")
 rows_before = panel.table.rowCount()
@@ -72,8 +84,8 @@ check("返回列表后面板仍被持有", win._panels.get("16") is panel)
 check("面板已从布局摘下且隐藏", panel.isHidden())
 win.open_panel("16")
 check("回到同一页时复用同一个面板", win._panels.get("16") is panel)
-check("表单值还在", panel.widgets["keep"].text() == "37",
-      "keep={!r}".format(panel.widgets["keep"].text()))
+check("表单值还在", panel.widgets["interval"].text() == "37",
+      "interval={!r}".format(panel.widgets["interval"].text()))
 check("结果还在", panel.table.rowCount() == rows_before and rows_before > 0)
 
 header = panel.table.horizontalHeader()
@@ -87,6 +99,8 @@ check("再次刷新不重置列宽", header.sectionSize(0) == 260,
 
 stored = (cfg.load().get("column_widths") or {}).get("16")
 check("宽度落盘", stored is not None and stored[0] == 260, "stored={}".format(stored))
+win.settings_page._save(theme="light")
+check("交替保存主题保留列宽", cfg.load().get("column_widths", {}).get("16") == stored)
 
 panel.reset_column_widths()
 check("恢复默认后不再记忆", panel._saved_widths is None)
@@ -102,6 +116,36 @@ panel._save_column_widths()
 rebuilt = panel_actions.build("16", tool)
 w = rebuilt.table.horizontalHeader().sectionSize(1)
 check("重建后按记忆恢复列宽", w == 300, "第 2 列={}".format(w))
+
+check("每项菜单都有 Qt 表单", all(panel_actions.has_form(item["id"]) for item in win.tools))
+win.open_panel("4")
+workbench = win._panels["4"]
+data = workbench.values()
+check("Qt 工作台不显示写入许可", "allow_write" not in data and "books" not in data)
+data.update(allow_write=True, books="Example", allow_open=True)
+args = workbench.spec["build"](data)
+check("只转发独立的 TeXstudio 打开许可", "--allow-open" in args and "--allow-write" not in args
+      and "--write-book" not in args)
+
+workspace = SimpleNamespace(snapshot=lambda: {"workspace": "fixture"},
+                            render=lambda: "<h1>工作区总览</h1>",
+                            search=lambda *args: {"filters": args})
+with patch.dict(sys.modules, {"workspace_view": workspace}), patch("webbrowser.open", return_value=True) as launch:
+    win.open_workspace()
+    url = launch.call_args.args[0]
+    check("Qt 优先打开同源总览", urlsplit(url).path == "/workspace")
+    with urlopen(url, timeout=5) as response:
+        check("总览返回 UTF-8 页面", "工作区总览" in response.read().decode("utf-8"))
+    with urlopen(url + ".json", timeout=5) as response:
+        check("总览 JSON 返回快照", json.load(response) == {"workspace": "fixture"})
+    with urlopen(url + ".json?" + urlencode({"q": "术语", "book": "书"}), timeout=5) as response:
+        check("总览 JSON 传递查询和默认参数", json.load(response) == {"filters": ["术语", "", "书"]})
+    try:
+        urlopen(url.removesuffix("/workspace") + "/api/state", timeout=5).close()
+    except HTTPError as exc:
+        check("Qt 总览服务器只开放总览路由", exc.code == 404)
+    else:
+        check("Qt 总览服务器只开放总览路由", False)
 
 win.close()
 

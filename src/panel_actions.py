@@ -14,6 +14,7 @@ panel_actions.py — 工具的可视化表单（真正 GUI 化的那一层）
 字段可带 show_if=(字段名, 取值)，不满足时整行隐藏、且不参与拼参数。
 """
 import os
+import codecs
 import re
 import subprocess
 from pathlib import Path
@@ -445,11 +446,17 @@ def _build_check_sensitive(v):
 
 
 def _build_sync_paths(_v):
-    return []
+    return _menu_args("11")
+
+
+def _menu_args(tool_id):
+    return core.launcher.menu_args(core.tool_by_id(tool_id)[3], core.WORKSPACE)
 
 
 def _build_commit(v):
     args = []
+    if v["path"]:
+        args += ["--path", v["path"]]
     if v["dry"]:
         args.append("--dry-run")
     if v["yes"]:
@@ -478,16 +485,10 @@ def _build_pdf_upright(v):
 
 
 def _build_watch_notes(v):
-    if v["op"] == "清理日志文件":
-        return ["--dir", v["dir"], "--clear-logs"]
     args = ["--dir", v["dir"]] if v["dir"] else []
     args += ["--interval", str(v["interval"])]
-    args += ["--prune-interval", str(v["prune"])]
-    args += ["--keep", str(v["keep"])]
     if v["once"]:
         args.append("--once")
-    if v["no_push"]:
-        args.append("--no-push")
     return args
 
 
@@ -503,8 +504,6 @@ def _build_symbols(v):
     action = v["action"]
     if action.startswith("回填"):
         args = ["--merge"]
-    elif action.startswith("分发"):
-        args = ["--distribute"]
     elif action == "刷新补全":
         args = ["--cwl"]
     elif action == "删除符号":
@@ -522,7 +521,7 @@ def _build_symbols(v):
             args.append("--add-overwrite")
         return args
     else:
-        args = ["--all"]
+        raise ValueError("未知符号操作")
     if v["write"]:
         args.append("--write")
     return args
@@ -530,11 +529,6 @@ def _build_symbols(v):
 
 def _build_progress(v):
     args = ["--root", v["root"], "--port", str(v["port"])]
-    if v["allow_write"]:
-        args.append("--allow-write")
-        for book in v["books"].split(","):
-            if book.strip():
-                args += ["--write-book", book.strip()]
     if v["allow_open"]:
         args.append("--allow-open")
     return args
@@ -600,27 +594,9 @@ def _build_manager(v):
     op = v["op"]
     if op == "显示各仓库状态":
         return ["--status"]
-    if op == "批量提交并推送":
-        args = ["--commit-all"]
-        if v["msg"]:
-            args += ["--msg", v["msg"]]
-        return args
-    if op == "只推送、不提交":
-        args = ["--commit-all", "--push-only"]
-        if v["msg"]:
-            args += ["--msg", v["msg"]]
-        return args
-    if op == "为未入库的文件夹建仓库":
-        args = ["--create-repo"]
-        if v["selection"]:
-            args += ["--selection", v["selection"]]
-        if v["account"]:
-            args += ["--account", v["account"]]
-        return args
-    args = ["--set-root", v["root"]]
-    if v["account"]:
-        args += ["--account", v["account"]]
-    return args
+    if op == "设置笔记根目录":
+        return ["--set-root", v["root"]]
+    raise ValueError("提交、推送和建仓请使用命令行面板的仓库选择流程")
 
 
 def _build_note_tools(v):
@@ -669,16 +645,29 @@ def _note_choices():
     return names
 
 
+def _build_materials(v):
+    args = _menu_args("20")
+    if v["book"]:
+        args += ["--book", v["book"]]
+    if v["heads"]:
+        args.append("--heads")
+        args += ["--manifest", "--toc", "--fresh"]
+    return args
+
+
+def _build_terms(v):
+    return ["lint", "--book", v["book"]] if v["book"] else ["lint"]
+
+
 # ---------------------------------------------------------------- 表单规格
 
 SPECS = {
     "3": {
         "title": "符号库管理",
-        "desc": "在模板与各笔记之间搬运符号，或刷新 TeXStudio 补全。默认只预览，不写文件。",
+        "desc": "在模板内维护符号，或刷新 TeXstudio 补全。跨书分发请先用 preamble_sync 生成计划。",
         "fields": [
             {"key": "action", "label": "操作", "type": "choice",
-             "choices": ["回填（笔记 → 模板）", "分发（模板 → 笔记）", "刷新补全",
-                         "删除符号", "提取到档案", "引入新记号", "全套（回填 + 补全 + 分发）"],
+             "choices": ["回填（笔记 → 模板）", "刷新补全", "删除符号", "提取到档案", "引入新记号"],
              "default": "回填（笔记 → 模板）"},
             {"key": "drop", "label": "要删除的符号名", "type": "text",
              "placeholder": "多个用空格分隔", "show_if": ("action", "删除符号")},
@@ -692,8 +681,7 @@ SPECS = {
              "default": False, "danger": True, "show_if": ("action", "引入新记号")},
             {"key": "write", "label": "真正写入（默认仅预览）", "type": "check", "default": False,
              "danger": True,
-             "show_if": ("action", ["回填（笔记 → 模板）", "分发（模板 → 笔记）",
-                                    "刷新补全", "删除符号", "全套（回填 + 补全 + 分发）"])},
+             "show_if": ("action", ["回填（笔记 → 模板）", "刷新补全", "删除符号"])},
         ],
         "build": _build_symbols,
         "result": {
@@ -705,16 +693,12 @@ SPECS = {
     },
     "4": {
         "title": "写作工作台",
-        "desc": "启动本机写作工作台（浏览器界面）。默认只读；授权写入要按书单独给。",
+        "desc": "在浏览器启动只读工作台。保存审核记录请使用命令行总面板第 4 项，按书核验身份并授权。",
         "script": "progress/workbench_server.py",
         "fields": [
             {"key": "root", "label": "笔记根目录", "type": "path",
              "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes")},
             {"key": "port", "label": "端口", "type": "int", "default": 7656},
-            {"key": "allow_write", "label": "允许写入（否则只读）", "type": "check",
-             "default": False, "danger": True},
-            {"key": "books", "label": "授权写入的书", "type": "text",
-             "placeholder": "逗号分隔；需同时勾选允许写入", "show_if": ("allow_write", True)},
             {"key": "allow_open", "label": "允许调起 TeXstudio（不授权 TeX 写入）",
              "type": "check", "default": False},
         ],
@@ -785,7 +769,7 @@ SPECS = {
         "desc": "从模板复制骨架、清掉测试内容、初始化 git。默认只预演，确认无误再去掉勾选。",
         "fields": [
             {"key": "name", "label": "笔记名", "type": "text",
-             "placeholder": "例如 General_Topology", "required": True},
+             "placeholder": "小写字母和数字，词间用连字符，例如 general-topology", "required": True},
             {"key": "abbreviation", "label": "缩写", "type": "text",
              "placeholder": "ASCII，例如 GT", "required": True},
             {"key": "outline", "label": "大纲文件", "type": "file",
@@ -856,19 +840,11 @@ SPECS = {
     },
     "2": {
         "title": "笔记工作区管理",
-        "desc": "查看各仓库状态、批量提交推送、为未入库的文件夹建仓库。",
+        "desc": "查看各仓库状态或设置笔记根目录。提交、推送与本地建仓请在命令行总面板第 2 项中先选择目标。",
         "fields": [
             {"key": "op", "label": "操作", "type": "choice",
-             "choices": ["显示各仓库状态", "批量提交并推送", "只推送、不提交",
-                         "为未入库的文件夹建仓库", "设置笔记根目录"],
+             "choices": ["显示各仓库状态", "设置笔记根目录"],
              "default": "显示各仓库状态"},
-            {"key": "msg", "label": "提交说明", "type": "text",
-             "placeholder": "留空用默认消息",
-             "show_if": ("op", ["批量提交并推送", "只推送、不提交"])},
-            {"key": "selection", "label": "要建仓库的编号", "type": "text",
-             "placeholder": "逗号分隔；留空＝全选", "show_if": ("op", "为未入库的文件夹建仓库")},
-            {"key": "account", "label": "远程账户名", "type": "text",
-             "placeholder": "如 GitHub 用户名", "show_if": ("op", "为未入库的文件夹建仓库")},
             {"key": "root", "label": "笔记根目录", "type": "path",
              "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes"),
              "show_if": ("op", "设置笔记根目录")},
@@ -962,13 +938,15 @@ SPECS = {
     },
     "12": {
         "title": "提交本工具集",
-        "desc": "add → commit → push。默认预演，确认无误再去掉勾选。",
+        "desc": "默认预演。检查实际提交范围后，取消预演并显式确认提交与推送。",
         "fields": [
             {"key": "msg", "label": "提交说明", "type": "text",
              "placeholder": "可空；留空用默认消息"},
+            {"key": "path", "label": "提交范围", "type": "text",
+             "placeholder": "单个相对路径；留空使用整个仓库"},
             {"key": "dry", "label": "预演（不真的提交）", "type": "check", "default": True},
-            {"key": "yes", "label": "跳过确认直接提交", "type": "check", "default": False,
-             "danger": True},
+            {"key": "yes", "label": "确认提交并推送", "type": "check", "default": False,
+             "danger": True, "show_if": ("dry", False)},
         ],
         "build": _build_commit,
         "result": {
@@ -1017,22 +995,12 @@ SPECS = {
     },
     "16": {
         "title": "笔记目录监测",
-        "desc": "定时提交推送，并按条数上限裁剪历史。测一次用「只跑一轮」。",
+        "desc": "查看选定笔记仓库的本地变更。同步和历史维护需分别手动执行。",
         "fields": [
-            {"key": "op", "label": "操作", "type": "choice",
-             "choices": ["开始监测", "清理日志文件"], "default": "开始监测"},
             {"key": "dir", "label": "监测仓库", "type": "choice",
              "choices": _watch_repo_choices, "default": "", "required": True},
-            {"key": "interval", "label": "检测间隔（秒）", "type": "int", "default": 300,
-             "show_if": ("op", "开始监测")},
-            {"key": "prune", "label": "裁剪检查间隔（秒）", "type": "int", "default": 900,
-             "show_if": ("op", "开始监测")},
-            {"key": "keep", "label": "历史保留条数", "type": "int", "default": 20,
-             "show_if": ("op", "开始监测")},
-            {"key": "once", "label": "只跑一轮就退出", "type": "check", "default": True,
-             "show_if": ("op", "开始监测")},
-            {"key": "no_push", "label": "只提交不推送", "type": "check", "default": False,
-             "show_if": ("op", "开始监测")},
+            {"key": "interval", "label": "检测间隔（秒）", "type": "int", "default": 300},
+            {"key": "once", "label": "只跑一轮就退出", "type": "check", "default": True},
         ],
         "build": _build_watch_notes,
         "result": {
@@ -1041,6 +1009,41 @@ SPECS = {
             "parse": _parse_watch_rows,
             "summary": _watch_summary,
         },
+    },
+    "17": {
+        "title": "文档体检",
+        "desc": "核查公开文档、样式、登记和工作区记录。",
+        "fields": [],
+        "build": lambda _v: _menu_args("17"),
+    },
+    "18": {
+        "title": "敏感词扫描",
+        "desc": "按本机扫描规则只读核查当前工作区。",
+        "fields": [],
+        "build": lambda _v: _menu_args("18"),
+    },
+    "19": {
+        "title": "文档卫生",
+        "desc": "只读检查引用、文档风格和检查点。",
+        "fields": [],
+        "build": lambda _v: _menu_args("19"),
+    },
+    "20": {
+        "title": "素材核对",
+        "desc": "检查登记、目录和审核依据的新鲜度，也可核对原书页眉。",
+        "fields": [
+            {"key": "book", "label": "笔记名", "type": "text", "placeholder": "留空检查所有登记笔记"},
+            {"key": "heads", "label": "检查原书页眉（需要 PDF）", "type": "check", "default": False},
+        ],
+        "build": _build_materials,
+    },
+    "21": {
+        "title": "术语体检",
+        "desc": "运行术语表体检。节映射和候选回流可从命令行总面板第 21 项打开。",
+        "fields": [
+            {"key": "book", "label": "笔记名", "type": "text", "placeholder": "留空检查所有登记笔记"},
+        ],
+        "build": _build_terms,
     },
 }
 
@@ -1293,6 +1296,7 @@ class FormPanel(QtWidgets.QWidget):
     def clear_result(self):
         """清掉结果区。正在跑的任务不受影响，后续输出接着显示。"""
         self._buffer = ""
+        self._truncated = False
         if self.table is not None:
             self.table.setRowCount(0)
         elif self.out is not None:
@@ -1420,9 +1424,10 @@ class FormPanel(QtWidgets.QWidget):
                 return
             store = data.setdefault("column_widths", {})
             store[self.tool_id] = [int(w) for w in self._saved_widths]
-            _cfg.save(data)
-        except Exception:  # noqa: BLE001 —— 存配置失败不影响使用
-            pass
+            if not _cfg.update(column_widths=store):
+                self.hint.setText("列宽保存失败，重启后可能恢复原值")
+        except (TypeError, ValueError, OSError):
+            self.hint.setText("列宽保存失败，重启后可能恢复原值")
 
     def reset_column_widths(self):
         """忘掉记住的宽度，回到按内容算的默认值。"""
@@ -1434,9 +1439,10 @@ class FormPanel(QtWidgets.QWidget):
             store = data.get("column_widths") or {}
             if self.tool_id in store:
                 store.pop(self.tool_id)
-                _cfg.save(data)
-        except Exception:  # noqa: BLE001 —— 存配置失败不影响使用
-            pass
+                if not _cfg.update(column_widths=store):
+                    self.hint.setText("列宽设置保存失败，重启后可能恢复原值")
+        except (TypeError, ValueError, OSError):
+            self.hint.setText("列宽设置保存失败，重启后可能恢复原值")
         self._apply_column_widths()
 
     def _table_menu(self, pos):
@@ -1568,6 +1574,9 @@ class FormPanel(QtWidgets.QWidget):
         if self.proc is not None:
             return
         values = self.values()
+        if self.tool_id == "12" and not values["dry"] and not values["yes"]:
+            self.hint.setText("请先预演并核对范围，再确认提交并推送")
+            return
         for field in self.spec["fields"]:
             if field.get("required") and not values[field["key"]]:
                 self.hint.setText("请填写：{}".format(field["label"]))
@@ -1583,9 +1592,16 @@ class FormPanel(QtWidgets.QWidget):
             self.hint.setText("找不到脚本：{}".format(self.tool["script"]))
             return
 
-        args = self.spec["build"](values)
+        try:
+            args = self.spec["build"](values)
+        except ValueError as exc:
+            self.hint.setText(str(exc))
+            return
         program, argv = core.spawn_command(script, args)
         self._buffer = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._truncated = False
+        self._stopping = False
         self._pending_show.stop()
         self._show_result("")
         self.hint.setText("运行中…")
@@ -1652,28 +1668,49 @@ class FormPanel(QtWidgets.QWidget):
         data = bytes(self.proc.readAllStandardOutput())
         if not data:
             return
-        self._buffer += data.decode("utf-8", "replace")
+        self._append_output(self._decoder.decode(data))
         # 不直接重建界面：日志型工具一秒能吐几十行，每行一次 setRowCount
         # 会让窗口卡到没法操作。攒 200ms 刷新一次。
         if not self._pending_show.isActive():
             self._pending_show.start()
 
+    def _append_output(self, text):
+        combined = self._buffer + text
+        if len(combined) > 250_000:
+            self._truncated = True
+            combined = combined[-250_000:]
+        self._buffer = combined
+
     def _flush_result(self):
         """把缓冲里的输出现成化（节流定时器到期，或任务结束时立即调）。"""
         if self._pending_show.isActive():
             self._pending_show.stop()
-        self._show_result(self._buffer)
+        prefix = "[已省略较早日志]\n" if getattr(self, "_truncated", False) else ""
+        self._show_result(prefix + self._buffer)
 
-    def _finished(self, code, _status):
+    def _finished(self, code, status):
         self._read_output()
+        self._append_output(self._decoder.decode(b"", final=True))
         self._flush_result()
-        self.hint.setText("完成" if code == 0 else "完成，但有错误（退出码 {}）".format(code))
-        self.status_changed.emit("已完成" if code == 0 else "已完成（有错误）")
+        if self._stopping:
+            message = "已中止"
+        elif status != QtCore.QProcess.ExitStatus.NormalExit:
+            message = "子进程异常退出"
+        elif code:
+            message = "执行失败（退出码 {}）".format(code)
+        else:
+            message = "已完成"
+        self.hint.setText(message)
+        self.status_changed.emit(message)
         self._cleanup()
 
-    def _failed(self, _err):
+    def _failed(self, error):
+        if error != QtCore.QProcess.ProcessError.FailedToStart:
+            # 已启动的进程由 finished 统一记录异常退出或用户中止。
+            return
         if self.proc is not None:
             self.hint.setText("启动失败：{}".format(self.proc.errorString()))
+        self.status_changed.emit("启动失败")
         self._flush_result()
         self._cleanup()
 
@@ -1686,10 +1723,9 @@ class FormPanel(QtWidgets.QWidget):
 
     def abort(self):
         if self.proc is not None:
+            self._stopping = True
+            self.hint.setText("正在中止…")
             self.proc.kill()
-            self.hint.setText("已中止")
-            self.status_changed.emit("已中止")
-            self._cleanup()
 
     # ---------- 缩放 ----------
 

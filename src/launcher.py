@@ -73,24 +73,24 @@ MENU = [
 
     ("9", "仓库体检（规范 / 误跟踪 / 未提交）", "repo_check/repo_check.py", "面板", "信息安全与提交"),
     ("10", "提交前本机信息扫描（全量体检）", "check_sensitive/check_sensitive.py", "参数:--tracked", "信息安全与提交"),
-    ("11", "配置路径检查与修复", "sync_paths/sync_paths.py", "参数:", "信息安全与提交"),
+    ("11", "配置路径检查与修复", "sync_paths/sync_paths.py", "参数:--check", "信息安全与提交"),
     ("12", "提交本工具集到 GitHub", "commit/commit.py", "面板", "信息安全与提交"),
 
     ("13", "视频转文字（字幕优先 / 本地 whisper 兜底）", "video2text/video2text.py", "面板", "素材与转写"),
 
-    ("20", "素材核对（图数 / TOC 全集 / 页眉页码 / 干跑对盘）", "materials_check/materials_check.py", "参数:", "素材与转写"),
+    ("20", "素材核对（图数 / TOC 全集 / 页眉页码 / 干跑对盘）", "materials_check/materials_check.py", "参数:--root {workspace}", "素材与转写"),
 
     ("14", "项目规范副本一致性（检查 / 同步）", "spec_sync/spec_sync.py", "面板", "信息安全与提交"),
 
     ("15", "PDF 转正（横躺课件就地转正 16:9）", "pdf_upright/pdf_upright.py", "面板", "PDF 处理"),
 
-    ("16", "笔记目录监测（自动提交 / 滚动删历史）", "watch_notes/watch_notes.py", "面板", "运行监测"),
+    ("16", "笔记目录监测（本地变更报告）", "watch_notes/watch_notes.py", "面板", "运行监测"),
 
-    ("17", "文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后）", "doc_audit/doc_audit.py", "参数:", "信息安全与提交"),
+    ("17", "文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后）", "doc_audit/doc_audit.py", "参数:--root {workspace}", "信息安全与提交"),
 
-    ("18", "敏感词扫描（提示词守卫 / 全库体检）", "sensitive_scan/scan.py", "参数:--audit .", "信息安全与提交"),
+    ("18", "敏感词扫描（提示词守卫 / 全库体检）", "sensitive_scan/scan.py", "参数:--audit {workspace}", "信息安全与提交"),
 
-    ("19", "文档卫生（过时引用 / 风格 / 常驻监测）", "doc_hygiene/doc_hygiene.py", "参数:--menu", "信息安全与提交"),
+    ("19", "文档卫生（过时引用 / 风格）", "doc_hygiene/doc_hygiene.py", "参数:--root {workspace}", "信息安全与提交"),
 
 ]
 
@@ -139,6 +139,13 @@ def split_args(text):
             for p in parts]
 
 
+def menu_args(mode, workspace):
+    if not mode.startswith(("参数:", "后台:")):
+        return []
+    return [str(workspace) if arg == "{workspace}" else arg
+            for arg in split_args(mode.split(":", 1)[1])]
+
+
 def run(item):
     """执行菜单项。返回 False 表示无需等待回车。"""
     _no, _title, rel, mode, _grp = item
@@ -149,8 +156,9 @@ def run(item):
 
     args = [sys.executable, str(script)]
     try:
-        if mode.startswith(("参数:", "后台:")):
-            args += split_args(mode.split(":", 1)[1])
+        sys.path.insert(0, str(SCRIPT_ROOT))
+        import app_paths
+        args += menu_args(mode, app_paths.workspace())
         if mode == "后台" or mode.startswith("后台:"):
             subprocess.Popen(args, cwd=str(script.parent))
             print("  已在后台启动，本面板可继续使用。")

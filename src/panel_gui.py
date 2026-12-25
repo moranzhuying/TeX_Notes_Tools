@@ -24,7 +24,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 TOOLS_ROOT = Path(__file__).resolve().parent
-HTML_FILE = Path(__file__).resolve().parent.parent / "resources" / "panel_gui.html"
+RESOURCE_DIR = (Path(sys._MEIPASS) if getattr(sys, "frozen", False)
+                else Path(__file__).resolve().parent.parent / "resources")
+HTML_FILE = RESOURCE_DIR / "panel-gui.html"
 DEFAULT_PORT = 7658
 
 sys.path.insert(0, str(TOOLS_ROOT))
@@ -48,7 +50,8 @@ class Server(ThreadingHTTPServer):
     # 端口真被占用时应当失败，而不是和另一个实例同时监听
     allow_reuse_address = False
 
-    def __init__(self, addr):
+    def __init__(self, addr, *, workspace_only=False):
+        self.workspace_only = workspace_only
         self.token = secrets.token_urlsafe(24)
         self.page = HTML_FILE.read_text(encoding="utf-8").replace("__TOKEN__", self.token)
         super().__init__(addr, Handler)
@@ -85,8 +88,32 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         try:
             self.guard(False)
+            if self.server.workspace_only and url.path not in {"/workspace", "/workspace.json"}:
+                return self.reply(404, {"error": "该地址仅提供工作区总览"})
             if url.path == "/":
                 return self.reply(200, self.server.page.encode("utf-8"),
+                                  "text/html; charset=utf-8")
+            if url.path in {"/workspace", "/workspace.json"}:
+                if url.path == "/workspace" and url.query:
+                    raise InputError("工作区总览不接受查询参数")
+                try:
+                    import workspace_view
+                except ModuleNotFoundError as exc:
+                    if exc.name != "workspace_view":
+                        raise
+                    return self.reply(503, {"error": "工作区总览模块未安装"})
+                if url.path == "/workspace.json":
+                    try:
+                        filters = parse_qs(url.query, keep_blank_values=True, max_num_fields=3)
+                    except ValueError as exc:
+                        raise InputError("工作区查询参数过多") from exc
+                    if set(filters) - {"q", "kind", "book"} or any(len(v) != 1 for v in filters.values()):
+                        raise InputError("工作区查询仅接受 q、kind、book 各一次")
+                    if "q" in filters:
+                        q, kind, book = (filters.get(name, [""])[0] for name in ("q", "kind", "book"))
+                        return self.reply(200, workspace_view.search(q, kind, book))
+                    return self.reply(200, workspace_view.snapshot())
+                return self.reply(200, workspace_view.render().encode("utf-8"),
                                   "text/html; charset=utf-8")
             if url.path == "/api/state":
                 return self.reply(200, snapshot())
@@ -105,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         try:
             self.guard(True)
+            if self.server.workspace_only:
+                return self.reply(405, {"error": "工作区总览只支持读取"})
             if self.headers.get_all("Content-Type") != ["application/json"]:
                 raise InputError("须为 application/json")
             lengths = self.headers.get_all("Content-Length") or []
@@ -152,7 +181,7 @@ def main():
     args = ap.parse_args()
 
     if not HTML_FILE.is_file():
-        print("缺少 panel_gui.html，无法启动", file=sys.stderr)
+        print(f"缺少 {HTML_FILE.name}，无法启动", file=sys.stderr)
         return 1
 
     try:

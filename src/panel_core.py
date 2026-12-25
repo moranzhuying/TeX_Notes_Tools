@@ -42,6 +42,15 @@ import launcher  # noqa: E402  —— 复用 MENU / split_args
 
 MENU = launcher.MENU
 SUBMIT_NO = launcher.SUBMIT_NO
+LOCAL_TOOL_IDS = {"11", "14"}
+PROBE_ARGUMENT = "探针 参数"
+PROBE_OUTPUT = "panel-probe-ok: " + PROBE_ARGUMENT
+
+
+def probe_path():
+    bundle = getattr(sys, "_MEIPASS", None)
+    resources = Path(bundle) if bundle else TOOLS_ROOT / "resources"
+    return resources / "panel_probe.py"
 
 #: 工具号 → 帮助文档文件名（`resources/help/<slug>.html`，由 src/make_help.py 生成）
 HELP_SLUGS = {
@@ -50,6 +59,8 @@ HELP_SLUGS = {
     "9": "09-repo-check", "10": "10-sensitive", "11": "11-sync-paths", "12": "12-commit",
     "13": "13-video2text", "14": "14-spec-sync", "15": "15-pdf-upright",
     "16": "16-watch-notes",
+    "17": "17-doc-audit", "18": "18-sensitive-scan", "19": "19-doc-hygiene",
+    "20": "20-materials-check", "21": "21-terms",
 }
 
 #: 分组 → 板块帮助页（`resources/help/group-<slug>.html`）
@@ -68,7 +79,7 @@ GROUP_SLUGS = {
 #: 细节都在帮助文档里，卡片只负责让人认出这是干什么的。
 DESCRIPTIONS = {
     "1": "配置本机的 git 账户与 SSH 环境",
-    "2": "统一查看和提交全部笔记仓库",
+    "2": "集中查看各笔记仓库状态",
     "3": "维护全局符号库并同步到各笔记",
     "4": "在浏览器里阅读笔记并记录进度",
     "5": "按模板新建一本笔记",
@@ -82,8 +93,12 @@ DESCRIPTIONS = {
     "13": "把视频转成文字稿",
     "14": "同步各仓库里的规范副本",
     "15": "把横躺的 PDF 页面转正",
-    "16": "监测笔记改动并自动提交",
-    "21": "维护各书的术语表与注入块",
+    "16": "查看笔记仓库的本地改动",
+    "17": "核对文档、共享样式与进度登记",
+    "18": "按工作区规则检查敏感信息",
+    "19": "检查过时引用、文档风格和检查点",
+    "20": "检查资料登记、目录和原书页眉",
+    "21": "检查各书术语表",
 }
 
 LOCK = threading.Lock()
@@ -193,7 +208,8 @@ def describe_tools():
             "submit": no == SUBMIT_NO,
             "help": HELP_SLUGS.get(no, ""),
             "oneoff": mode.startswith("参数:"),
-            "defaultArgs": mode.split(":", 1)[1] if mode.startswith("参数:") else "",
+            "defaultArgs": subprocess.list2cmdline(launcher.menu_args(mode, WORKSPACE)),
+            "local_only": no in LOCAL_TOOL_IDS,
             "exists": (SCRIPTS_DIR / rel).is_file(),
         })
     return tools
@@ -252,9 +268,7 @@ def launch(key, extra=""):
     if not script.is_file():
         raise PanelError("找不到脚本：{}".format(rel))
 
-    tool_args = []
-    if mode.startswith(("参数:", "后台:")):
-        tool_args += launcher.split_args(mode.split(":", 1)[1])
+    tool_args = launcher.menu_args(mode, WORKSPACE)
     if extra and extra.strip():
         if not mode.startswith(("参数:", "后台:")):
             raise PanelError("该工具是交互面板，不接受追加参数")

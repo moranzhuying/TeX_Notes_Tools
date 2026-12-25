@@ -193,8 +193,11 @@ class SettingsPage(QtWidgets.QWidget):
     # ---------- 回调 ----------
 
     def _save(self, **kwargs):
-        self.config.update(kwargs)
-        cfg.save(self.config)
+        if not cfg.update(**kwargs):
+            self.main.toast("设置保存失败，重启后可能恢复原值")
+            return False
+        self.config = cfg.load()
+        return True
 
     def _on_theme(self, _index):
         value = self.theme_combo.currentData()
@@ -238,15 +241,14 @@ class SettingsPage(QtWidgets.QWidget):
 
     def _on_reset_columns(self):
         """只清列宽记忆，不动其它设置。"""
-        self.config = cfg.load()
-        self.config["column_widths"] = {}
-        cfg.save(self.config)
+        if not self._save(column_widths={}):
+            return
         self.main.reset_column_widths()
         self.main.toast("已清除列宽记忆，结果表回到默认宽度")
 
     def _on_reset(self):
-        self.config = dict(cfg.DEFAULTS)
-        cfg.save(self.config)
+        if not self._save(**cfg.DEFAULTS):
+            return
         self._update_size_hint()
         self.main.apply_theme(preference=self.config["theme"])
         self.main.apply_font_scale(float(self.config["font_scale"]))

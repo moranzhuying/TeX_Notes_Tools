@@ -242,7 +242,7 @@ GROUPS = [
     ("信息安全与提交", "group-commit", "仓库体检、本机信息扫描、路径检查、规范同步、提交"),
     ("素材与转写", "group-media", "视频转文字：字幕优先，无字幕走本地 whisper"),
     ("PDF 处理", "group-pdf", "横躺的课件 PDF 就地转正"),
-    ("运行监测", "group-watch", "监测笔记目录，有改动自动提交推送并裁剪历史"),
+    ("运行监测", "group-watch", "报告笔记仓库的本地变更"),
 ]
 
 
@@ -330,34 +330,27 @@ python tools/git_setup/git_setup.py --ssh --gen-key --write-443 --test""",
 add(
     slug="02-manager", no=2, group="核心工具",
     title="2. 笔记工作区管理",
-    lead="一眼看完所有笔记仓库的状态，批量提交推送，或把还没入库的文件夹建成仓库。",
+    lead="查看笔记仓库的状态，并设置笔记根目录。命令行还可选择目标后提交、推送或在本地建仓。",
     entry="核心工具 → 卡片「笔记工作区管理」→ 选操作 → 执行",
     cli="python tools/manager/manager.py",
-    image="tool-02.png",
-    caption="「显示各仓库状态」出的是五行表格：文件夹 / 分支 / 改动 / 领先落后 / 远程。",
     when=[
         "想确认哪几本书有未提交改动、哪些还没推到远程。",
         "一轮写作结束，要把多本笔记一起提交推送。",
-        "从模板新拷贝了一个目录，还没 <code>git init</code>，想一次性建好仓库与远程。",
+        "从模板新拷贝了一个目录，想初始化本地 Git 仓库。",
         "笔记根目录换了位置，需要重新登记。",
     ],
     steps=[
         "选「显示各仓库状态」，执行。表格里「改动」是未提交文件数，「领先/落后」是本地与远程的差。",
-        "要提交推送就选「批量提交并推送」，填一句提交说明（留空用默认），执行。",
-        "只补推送（本地已提交、远程还没收到）选「只推送、不提交」。",
-        "新建仓库选「为未入库的文件夹建仓库」，填编号（留空＝全选）与远程账户名，执行。",
+        "要批量提交、只推送或创建本地仓库，从命令行打开第 2 项，按提示查看候选并选择编号。",
     ],
     fields=[
-        ("操作", "五种：看状态、批量提交并推送、只推送、建仓库、设根目录。"),
-        ("提交说明", "写进 commit message；留空时用默认文案。"),
-        ("要建仓库的编号", "表格里的序号，逗号分隔；留空表示全部。"),
-        ("远程账户名", "GitHub 用户名，用来拼 <code>git@github.com:用户名/仓库名.git</code>。"),
+        ("操作", "查看状态或设置笔记根目录。"),
         ("笔记根目录", "只在「设置笔记根目录」时出现；改完会写进 <code>manager.conf</code>。"),
     ],
     cli_more="""python tools/manager/manager.py --status
-python tools/manager/manager.py --commit-all --msg "本轮修改"
-python tools/manager/manager.py --commit-all --push-only
-python tools/manager/manager.py --create-repo --selection 3,5 --account 你的GitHub名""",
+python tools/manager/manager.py --commit-all --selection 1,2 --msg "docs(notes): 更新笔记"
+python tools/manager/manager.py --commit-all --push-only --selection 1,2
+python tools/manager/manager.py --create-repo --selection 3,5""",
     data=[
         ("笔记根目录、远程账户", "<code>manager.conf</code>（便携：<code>tools/manager/</code>）"),
         ("仓库状态", "实时从 git 读，不落盘"),
@@ -369,11 +362,9 @@ python tools/manager/manager.py --create-repo --selection 3,5 --account 你的Gi
          "工作区干净不代表提交都推上去了。这条专门补推本地已有的提交。"),
         ("远程显示 <code>?</code> 是怎么回事？",
          "没配 remote，或者 <code>git fetch</code> 拿不到对比数据。先确认远程地址存在且能连通。"),
-        ("建仓库时报「用户或仓库名不合法」",
-         "GitHub 仓库名只允许字母数字与 <code>-_.</code>，且不能以点开头。中文目录名要先改名。"),
+         ("本地建仓会创建远程仓库吗？", "创建远程仓库需要另外处理可见性、目标和推送。"),
         ("commit 被钩子拦下了",
-         "那是提交前的本机信息扫描（工具 10）。按提示改掉命中的路径或密钥；确属误报可单次用 "
-         "<code>git commit --no-verify</code>。"),
+          "先核对提交前的本机信息扫描结果和提交范围，处理命中后重新检查。"),
     ],
     related=["1. 设置 git 基本信息", "9. 仓库体检", "16. 笔记目录监测"],
 )
@@ -381,11 +372,9 @@ python tools/manager/manager.py --create-repo --selection 3,5 --account 你的Gi
 add(
     slug="03-symbols", no=3, group="核心工具",
     title="3. 符号库管理",
-    lead="在模板与各笔记之间搬运符号定义、刷新 TeXStudio 补全、删除或新增记号。默认只预览，不写文件。",
+    lead="在模板中维护符号并刷新 TeXstudio 补全。跨书分发前用 preamble_sync 核查范围和差异。",
     entry="核心工具 → 卡片「符号库管理」→ 选操作 → 执行",
     cli="python tools/symbols/symbols.py",
-    image="tool-03.png",
-    caption="操作下拉决定这一趟做什么；「真正写入」不勾就只出清单。",
     when=[
         "在某一本书里新加了 <code>\\newcommand</code>，想合并回模板，让以后新建的笔记都能用。",
         "模板新增了符号，要同步分发到已有各本笔记的 <code>preamble/macros.tex</code>。",
@@ -393,20 +382,20 @@ add(
         "某个记号名想改或想删，又不想在 10 个文件里手工找。",
     ],
     steps=[
-        "选操作（回填 / 分发 / 刷新补全 / 删除 / 提取 / 引入新记号 / 全套），执行。",
+        "选择回填、刷新补全、删除、提取或引入新记号后执行。",
         "先看清单：它列出哪个文件、哪一行、会怎么改。这一步不写任何文件。",
         "确认无误后勾「真正写入」，再执行一次。",
         "刷新补全后重开 TeXStudio，或在 TeXStudio 里「重新载入补全」。",
     ],
     fields=[
-        ("操作", "七选一。切换后才会出现对应的输入项。"),
+        ("操作", "切换后出现对应的输入项。"),
         ("要删除的符号名", "多个用空格分隔，不带反斜杠。"),
         ("命令名 / 定义 / 注释", "「引入新记号」用。命令名只允许字母；定义里 <code>%</code> 必须转义成 <code>\\%</code>。"),
         ("覆盖同名已有定义", "默认关闭。开启后同名定义的旧内容会被替换。"),
         ("真正写入", "不勾只预览。这一项是所有写操作的统一开关。"),
     ],
     cli_more="""python tools/symbols/symbols.py --merge --write         # 回填
-python tools/symbols/symbols.py --distribute --write    # 分发
+python tools/preamble_sync/preamble_sync.py plan       # 查看跨书分发计划
 python tools/symbols/symbols.py --cwl --write           # 刷新补全
 python tools/symbols/symbols.py --drop Foo Bar --write
 python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" --write""",
@@ -420,13 +409,12 @@ python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" -
          "但备份不是版本控制，改坏了请用 <code>git diff</code> 检查再决定。",
     qa=[
         ("只预览时显示「将新增 3 个符号」，勾了写入却没生效？",
-         "检查是否选对了操作。回填是「笔记 → 模板」，分发是「模板 → 笔记」，方向反了就看不到变化。"),
+          "回填会更新模板。要更新各本笔记，请单独核对同步计划。"),
         ("提示「跨行定义无法解析」",
          "<code>\\newcommand{\\x}[2]{%</code> 这种换行续写的写法，旧版本只认首行。现在整段解析，"
          "若仍报错，多半是续行里有未转义的 <code>%</code> 或括号不配对。"),
-        ("分发后编译报 undefined control sequence",
-         "说明笔记的 <code>preamble/macros.tex</code> 里没有这个宏。常见原因是分发时该书的文件被 TeX 占用（编译中），"
-         "写入失败但没报出来。关掉编辑器再分发一次。"),
+         ("分发后编译报 undefined control sequence",
+          "查看该书的 <code>preamble/macros.tex</code> 与同步核查结果，确认构建实际读取的宏文件。"),
         ("TeXStudio 里还是提示未知命令",
          "补全文件路径可能不是这个 TeXStudio 用的那份。看工具输出里显示的 cwl 路径，与 TeXStudio 的"
          "「配置 → 补全 → 用户补全文件」是否一致；另外 cwl 是启动时读的，必须重启。"),
@@ -439,27 +427,22 @@ python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" -
 add(
     slug="04-progress", no=4, group="核心工具",
     title="4. 写作工作台",
-    lead="在本机起一个浏览器界面来写作与预览：左边目录、右边正文，改动直接写回 .tex。默认只读，写入要按书单独授权。",
+    lead="Qt 启动只读写作工作台，可查看笔记、定位源文件及预览。保存审核记录需要逐书授权。",
     entry="核心工具 → 卡片「写作工作台」→ 填参数 → 执行（会打开浏览器）",
     cli="python tools/progress/workbench_launcher.py",
-    image="tool-04.png",
-    caption="笔记根目录与端口；「允许写入」默认不勾，勾了还要在下面列出授权哪几本。",
     when=[
-        "想在浏览器里连续改多篇笔记，比在 TeXStudio 里来回切文件快。",
-        "只想读、不想误改：默认只读模式适合通读与校对。",
+        "在浏览器里通读、校对或定位笔记中的内容。",
         "多个 TeXstudio 窗口冲突时，换个界面先看图、后回编辑器改。",
     ],
     steps=[
         "确认「笔记根目录」正确（默认是工作区下的 <code>Learning/LaTeXNotes</code>），端口一般不用改。",
         "只读通读：直接执行，浏览器会打开工作台。",
-        "要能保存：勾「允许写入」，在「授权写入的书」里填书名（逗号分隔），再执行。",
+        "要保存审核记录，从命令行启动日常配置面板，核对许可根和书的永久身份后逐书授权。",
         "关闭面板或点工具里的「停止」会关掉本面板起的服务，端口立即释放。",
     ],
     fields=[
         ("笔记根目录", "工作台的根；必须是含各书目录的那一层。"),
         ("端口", "默认 7656。被占用时换一个，工具不会去接管别人的端口。"),
-        ("允许写入", "总开关。不勾时全部请求只读，任何保存都会被拒。"),
-        ("授权写入的书", "逐本授权，逗号分隔。授权状态按书的永久 ID 记录，书改名不会失效。"),
         ("允许调起 TeXstudio", "只负责打开文件，不等于授权 TeX 写入。"),
     ],
     cli_more="""python tools/progress/workbench_launcher.py --no-browser
@@ -474,7 +457,7 @@ python tools/progress/workbench_launcher.py --config 另一个配置.json""",
         ("浏览器打开了但页面空白",
          "服务可能没起来。看工具页结果区的日志末尾，通常是端口被占用（换端口）或笔记根目录填错。"),
         ("保存按钮点了没反应 / 提示无权限",
-         "没勾「允许写入」，或这本不在授权列表里。授权是按书 ID 记的，换书要重新授权。"),
+          "Qt 入口只读。需要保存时通过命令行入口逐书授权，切换根目录后重新核对。"),
         ("端口 7656 被占用",
          "换一个端口重开，例如 7657。工具不会杀掉占用端口的进程 —— 那可能是别的程序。"),
         ("改完发现写坏了，能回滚吗？",
@@ -507,7 +490,7 @@ add(
         "需要远程仓库就勾「建好后推送」，但要先确保 <code>manager.conf</code> 里有远程账户名。",
     ],
     fields=[
-        ("笔记名", "目录名与 <code>\\title</code> 的来源。会拦 Windows 保留名（CON/NUL/COM1…）与尾部空格。"),
+        ("笔记名", "新建目录用小写 ASCII 字母与数字，词间用连字符，例如 <code>general-topology</code>。Windows 保留名不可用。"),
         ("缩写", "用于封面与页眉的短标识，必须是 ASCII。"),
         ("大纲文件", "可空。给了才生成章节骨架；格式见「大纲工具」页。"),
         ("层级", "可空，例如 <code>part,section</code>。连跳两级会提示。"),
@@ -529,7 +512,7 @@ python tools/new_note/new_note.py --name General_Topology --abbreviation GT \\
          "第一次用某本新笔记时，先把预演清单从头看到尾。",
     qa=[
         ("提示「笔记名不合法」",
-         "只允许字母开头，后面可跟字母、数字、下划线、连字符。中文名要先转成英文（GitHub 仓库名同样限制）。"),
+         "新建笔记目录用小写 ASCII 字母与数字，词间用单个连字符。现有笔记目录无需因此改名。"),
         ("大纲里写了 <code>\\input{...}</code>，为什么生成时被跳过？",
          "工具会判重：同一文件已在别处 import 就不再插入。若确实要插两次，先在 md 里删掉重复项。"),
         ("建完编译报错，说 preamble/macros.tex 找不到",
@@ -777,9 +760,9 @@ python tools/check_sensitive/check_sensitive.py --dir 某目录""",
 add(
     slug="11-sync-paths", no=11, group="信息安全与提交",
     title="11. 配置路径检查与修复",
-    lead="逐个检查各工具配置里的路径是否还有效（换了电脑、挪了目录之后特别有用），并可一键改成正确值。",
+    lead="本机扩展已配置时，检查各工具配置里的路径。修改请从命令行显式运行。",
     entry="信息安全与提交 → 卡片「配置路径检查与修复」→ 执行",
-    cli="python tools/sync_paths/sync_paths.py",
+    cli="python tools/sync_paths/sync_paths.py --check",
     image="tool-11.png",
     caption="没有参数，直接执行；每条形如「[OK] symbols.conf:6 root = …」。",
     when=[
@@ -790,12 +773,12 @@ add(
     steps=[
         "直接执行。默认只检查，不改任何文件。",
         "看输出：<code>[OK]</code> 是有效，<code>[失效]</code> 会写出键名与当前值。",
-        "要修就勾「真正修复」（或命令行加 <code>--write</code>），它会按工作区位置推算正确值并写回。",
+        "核对建议后，如需修复可在命令行显式使用 <code>--write</code>。",
     ],
     fields=[
-        ("（无字段）", "这个工具不需要参数；勾选项在命令行里是 <code>--write</code>。"),
+        ("无表单字段", "面板直接执行 <code>--check</code>。"),
     ],
-    cli_more="""python tools/sync_paths/sync_paths.py            # 只检查
+    cli_more="""python tools/sync_paths/sync_paths.py --check    # 只检查
 python tools/sync_paths/sync_paths.py --write    # 检查并修复""",
     data=[
         ("检查的配置", "<code>symbols/symbols.conf</code>、<code>manager/manager.conf</code>、"
@@ -804,7 +787,7 @@ python tools/sync_paths/sync_paths.py --write    # 检查并修复""",
     ],
     qa=[
         ("显示「[失效] manager.conf:1 root = D:\\旧盘\\...」",
-         "工作区搬过家。勾「真正修复」跑一次，或手工改成新路径。"),
+          "核验工作区位置，确认正确的路径后再修改。"),
         ("修复会不会把别的键也改掉？",
          "只改它认识的那几个键（笔记根、模板路径、cwl 路径），其余行原样保留。"),
         ("配置里留空的值算不算失效？",
@@ -821,8 +804,6 @@ add(
     lead="把 <code>WorkingTools/</code> 这个仓库 add → commit → push。默认预演，看到文件清单再决定。",
     entry="信息安全与提交 → 卡片「提交本工具集」→ 填说明 → 执行",
     cli="python tools/commit/commit.py",
-    image="tool-12.png",
-    caption="提交说明可空；「预演」默认勾着，只列出将提交的文件。",
     when=[
         "改完工具代码或文档，要把工具集本身同步到 GitHub。",
         "想确认这次改动到底涉及多少文件。",
@@ -831,13 +812,14 @@ add(
     steps=[
         "填一句提交说明（留空用默认文案）。",
         "保持「预演」勾选，执行，看文件清单。",
-        "确认无误，去掉「预演」再执行；需要跳过确认就勾「跳过确认」。",
+        "填写单一路径可限定范围。确认清单无误后，取消「预演」，勾选「确认提交并推送」再执行。",
         "要写 CHANGELOG 就用命令行加 <code>--log</code>。",
     ],
     fields=[
         ("提交说明", "写进 commit message。"),
         ("预演（不真的提交）", "默认开。只列出将提交的文件，不动 git。"),
-        ("跳过确认直接提交", "默认关。开了会一路走到 push。"),
+        ("提交范围", "单个普通相对路径。留空使用整个仓库。"),
+        ("确认提交并推送", "关闭预演后，实际执行前需要主动勾选。"),
     ],
     cli_more="""python tools/commit/commit.py --dry-run
 python tools/commit/commit.py 'fix: 修 xx'
@@ -847,7 +829,7 @@ python tools/commit/commit.py --log 'feat: 加了 xx'""",
         ("CHANGELOG", "程序目录下的 <code>CHANGELOG.md</code>"),
         ("防护", "提交前自动跑一次本机信息扫描（工具 10）"),
     ],
-    warn="这是唯一会 push 的工具。预演清单里如果出现 <code>config.json</code>、<code>*.conf</code>、"
+    warn="预演清单里如果出现 <code>config.json</code>、<code>*.conf</code>、"
          "<code>_data/</code> 这类本机数据，说明 <code>.gitignore</code> 漏了规则，先补规则再提交。",
     qa=[
         ("提示「没有改动，无需提交」",
@@ -1016,60 +998,44 @@ python tools/pdf_upright/pdf_upright.py Exam -r -o D:/输出目录""",
 add(
     slug="16-watch-notes", no=16, group="运行监测",
     title="16. 笔记目录监测",
-    lead="盯着一个仓库，有改动就自动提交推送，并按条数上限裁剪历史，让提交记录不无限增长。",
+    lead="按设定间隔报告选定笔记仓库的本地变更。",
     entry="运行监测 → 卡片「笔记目录监测」→ 选仓库与间隔 → 执行",
     cli="python tools/watch_notes/watch_notes.py",
-    image="tool-16.png",
-    caption="「只跑一轮」默认勾着，适合先试一次看行为；长期跑要去掉这个勾。",
     when=[
-        "写作时不想频繁手动提交，希望几分钟自动存一次。",
-        "自动提交攒了几百条历史，想把旧记录裁掉只留最近 N 条。",
-        "想先试跑一轮，确认它会提交什么、不会误推。",
+        "写作过程中查看一个仓库新增、修改或待处理的文件。",
     ],
     steps=[
         "选监测仓库（下拉来自笔记根下各仓库）。",
-        "「操作」选开始监测；设间隔：检测 300 秒、裁剪检查 900 秒、保留 20 条。",
-        "先保持「只跑一轮」执行一次，看日志里它做了什么。",
-        "确认无误后去掉该勾，让它常驻；关掉窗口即停止。",
-        "日志攒多了，把「操作」切成「清理日志文件」再执行一次即可删掉。",
+        "保持「只跑一轮」勾选可以查看当前结果。去掉该勾选后按检测间隔持续报告，可从工具页停止。",
     ],
     fields=[
-        ("操作", "开始监测，或只清理这个仓库的监测日志。"),
         ("监测仓库", "一次盯一个仓库。"),
         ("检测间隔", "多久看一次改动，最小 10 秒。"),
-        ("裁剪检查间隔", "多久检查一次历史条数，最小 10 秒。"),
-        ("历史保留条数", "超出就按条数上限一次裁到该值。"),
         ("只跑一轮", "默认开。测行为时用，长期跑要关。"),
-        ("只提交不推送", "想先在本地攒着时用。注意这只影响推送，裁剪仍然只在推送成功后做。"),
     ],
-    cli_more="""python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --once
-python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --keep 20
-python tools/watch_notes/watch_notes.py --dir Learning/LaTeXNotes/Algebra --clear-logs""",
+    cli_more="""python tools/watch_notes/watch_notes.py --dir <笔记名> --once""",
     data=[
         ("状态与日志", "便携：<code>tools/watch_notes/_state</code> 与 <code>_logs</code>；"
                   "安装：<code>%LOCALAPPDATA%\\LaTeX-Toolbox\\watch_notes\\</code>"),
         ("锁文件", "同一状态目录下的 <code>watch-*.lock</code>"),
     ],
-    warn="裁剪历史会**改写本地 git 历史**（保留内容、提交信息与时间，只断掉更早的父链）。"
-         "如果远程已有那些提交，裁剪后本地与远程会分叉，需要强推。别在没有备份的仓库上乱试。",
     qa=[
-        ("设了「每 15 分钟删一次」，历史还是越来越长",
-         "旧版语义是「删最早一条」，而提交速度比删除快，永远追不上。现在改成「按条数上限一次裁到该值」，"
-         "配 <code>--keep</code> 用。"),
-        ("裁剪后 push 被拒",
-         "历史被改写了，远程还是旧链。确认本地内容无误后 <code>git push --force-with-lease</code>。"),
-        ("日志里一直写「无改动」",
-         "正常。它只在检测到改动时才提交。"),
-        ("日志文件越来越大，能删吗？",
-         "能。「操作」切到「清理日志文件」执行一次，删掉该仓库的日志与 <code>watch-fatal.log</code>；"
-         "不动状态文件，也不动 git 历史。跑着监测时删也没事，它下次写会重建文件。"),
-        ("关掉窗口后还在跑吗？",
-         "不会。「只跑一轮」之外的模式是前台常驻，窗口关掉进程就结束。"),
-        ("为什么裁剪没发生？",
-         "只在推送成功后裁剪。设了「只提交不推送」时不会裁。"),
+        ("监测如何处理提交和历史？", "监测仅报告。需要同步或检查历史维护计划时，从命令行按对应流程处理。"),
     ],
     related=["2. 笔记工作区管理", "9. 仓库体检"],
 )
+
+
+for number, slug, group, name, command, summary in [
+    (17, "17-doc-audit", "信息安全与提交", "文档体检", 'tools/doc_audit/doc_audit.py --root "<工作区>"', "核查文档、共享样式、登记和审核记录。"),
+    (18, "18-sensitive-scan", "信息安全与提交", "敏感词扫描", 'tools/sensitive_scan/scan.py --audit "<工作区>"', "只读扫描工作区，使用配置的扫描判据。"),
+    (19, "19-doc-hygiene", "信息安全与提交", "文档卫生", 'tools/doc_hygiene/doc_hygiene.py --root "<工作区>"', "检查过时引用、文档风格和检查点。"),
+    (20, "20-materials-check", "素材与转写", "素材核对", 'tools/materials_check/materials_check.py --root "<工作区>"', "核查登记、目录和审核依据，按需检查原书页眉。"),
+    (21, "21-terms", "创建与维护", "术语体检", "tools/terms/terms.py lint", "核对术语表结构和内容。需要工作区术语层脚本。"),
+]:
+    add(slug=slug, no=number, group=group, title=f"{number}. {name}", lead=summary,
+        entry=f"{group} → {name}", cli=f"python -X utf8 {command}", when=[summary],
+        steps=["若界面提供笔记范围，留空检查全部。", "执行后查看结果和退出状态。"])
 
 
 def main():

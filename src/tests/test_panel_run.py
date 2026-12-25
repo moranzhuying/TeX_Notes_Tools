@@ -4,8 +4,7 @@
     <venv>/Scripts/python.exe -X utf8 src/tests/test_panel_run.py
 
 验证的是「切页保活」最关键的一条：面板从布局里摘下来之后，QProcess 还在跑，
-输出落在被藏起来的面板里，卡片状态也会更新。用 11 号（配置路径检查，无参数、
-几十秒内结束）当受试工具。
+输出落在被藏起来的面板里，卡片状态也会更新。以随包公开探针为子进程。
 """
 import os
 import sys
@@ -20,9 +19,14 @@ sys.path.insert(0, str(SRC))
 
 import panel_config as cfg  # noqa: E402
 
-cfg.CONFIG_PATH = Path(tempfile.mkdtemp(prefix="panel-run-")) / "_panel_config.json"
+test_root = SRC.parent.parent / "tmp" / "build"
+test_root.mkdir(parents=True, exist_ok=True)
+test_dir = tempfile.TemporaryDirectory(prefix="panel-run-", dir=test_root)
+cfg.CONFIG_PATH = Path(test_dir.name) / "panel-config.json"
 
 import panel_qt  # noqa: E402
+import panel_actions as actions  # noqa: E402
+import panel_core as core  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
 
 fails = []
@@ -38,8 +42,10 @@ app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 win = panel_qt.MainWindow()
 win.show()
 
-win.open_panel("11")
-panel = win._panels["11"]
+actions.SPECS["17"] = {**actions.SPECS["17"], "script": core.probe_path(),
+                       "build": lambda _v: [core.PROBE_ARGUMENT]}
+win.open_panel("17")
+panel = win._panels["17"]
 panel.run_btn.click()
 
 # 刚起来就切走（相当于点「返回工具列表」）
@@ -55,21 +61,29 @@ app.processEvents()
 
 check("任务已结束", panel.proc is None)
 text = panel._buffer
-check("输出落在被藏起的面板里", len(text) > 0, "{} 字符".format(len(text)))
+check("输出落在被藏起的面板里", text.strip() == core.PROBE_OUTPUT, repr(text))
 check("结果区有内容",
-      (panel.table.rowCount() > 0) or
-      (panel.out is not None and panel.out.toPlainText()),
-      "行数={}".format(panel.table.rowCount() if panel.table else -1))
-check("卡片状态已更新", "完成" in win.cards["11"].status.text(),
-      "status={!r}".format(win.cards["11"].status.text()))
+      panel.out is not None and core.PROBE_OUTPUT in panel.out.toPlainText())
+check("卡片状态已更新", "已完成" == win.cards["17"].status.text(),
+      "status={!r}".format(win.cards["17"].status.text()))
 
-win.open_panel("11")
-check("切回来还是同一个面板", win._panels["11"] is panel)
+win.open_panel("17")
+check("切回来还是同一个面板", win._panels["17"] is panel)
 check("切回来输出还在", panel._buffer == text)
 check("切回来按钮已恢复", panel.run_btn.isEnabled())
 
 panel.clear_result()
-check("清空后表格空", panel.table.rowCount() == 0)
+check("清空后输出空", not panel.out.toPlainText())
+
+panel.spec = {**panel.spec, "build": lambda _v: ["无效参数"]}
+panel.run_btn.click()
+deadline = time.monotonic() + 10
+while time.monotonic() < deadline and panel.proc is not None:
+    app.processEvents()
+    time.sleep(0.05)
+check("错误退出码与通过分开显示", panel.proc is None and "执行失败（退出码 2）" == panel.hint.text())
+panel._append_output("x" * 250_010)
+check("长日志有上限和截断标志", len(panel._buffer) == 250_000 and panel._truncated)
 
 win.close()
 print()

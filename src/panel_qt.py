@@ -194,13 +194,8 @@ def exec_tool(argv):
 
 
 #: 工具依赖的第三方包。自检时用工具解释器逐个探，缺了就是「点了没反应」的根。
-TOOL_DEPS = ("pymupdf", "numpy", "yt_dlp", "faster_whisper", "playwright")
-
-
 def selftest():
     """打包后自检：工具根、工具解释器、依赖、子进程环境、能否拉起子工具。"""
-    import time as _time
-
     _bind_console()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import panel_core
@@ -222,34 +217,50 @@ def selftest():
     if "QT_PLUGIN_PATH" in env:
         print("                 QT_PLUGIN_PATH 未清除")
 
-    if py:
-        probe = ("import importlib.util as u, sys;"
-                 "missing=[n for n in %r if u.find_spec(n) is None];"
-                 "print(','.join(missing) if missing else '无')" % (list(TOOL_DEPS),))
-        r = subprocess.run([str(py), "-c", probe], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace",
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        print("缺依赖         :", (r.stdout or "").strip() or r.stderr.strip()[:200])
+    if not py:
+        print("媒体工具依赖   : 需另行配置带可选依赖的解释器")
 
     tools = panel_core.describe_tools()
-    missing = [t["id"] for t in tools if not t["exists"]]
-    print("工具数         :", len(tools), "缺失:", missing or "无")
+    missing = [t["id"] for t in tools if not t["exists"] and not t["local_only"]]
+    local_missing = [t["id"] for t in tools if not t["exists"] and t["local_only"]]
+    print("工具数         :", len(tools), "公开入口缺失:", missing or "无")
+    if local_missing:
+        print("本机扩展未配置 :", ", ".join(local_missing))
     if missing:
         return 1
-
-    rec = panel_core.launch("11")
-    print("子进程         :", rec["proc"].pid, rec["mode"])
-    for _ in range(120):
-        _time.sleep(0.5)
-        state = panel_core.run_state("11")
-        if state and not state["alive"]:
-            break
-    state = panel_core.run_state("11") or {}
-    lines = len(panel_core.output_of("11"))
-    print("退出码         :", state.get("returncode"))
-    print("输出行数       :", lines)
-    if state.get("returncode") != 0 or lines <= 0:
-        print("第一行         :", (panel_core.output_of("11") or ["(空)"])[0][:120])
+    probe = panel_core.probe_path()
+    program, argv = panel_core.spawn_command(probe, [panel_core.PROBE_ARGUMENT])
+    if not probe.is_file():
+        print("缺少子进程探针 :", probe)
+        return 1
+    try:
+        import importlib
+        from PySide6 import QtGui, QtWidgets
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        resources = probe.parent
+        if app is None or QtGui.QIcon(str(resources / "tools.ico")).isNull():
+            raise ValueError("Qt 或图标不可用")
+        if not (resources / "panel-gui.html").is_file():
+            raise ValueError("缺少网页工具面板")
+        help_dir = resources / "help"
+        missing_help = [item["id"] for item in tools
+                        if not item["help"] or not (help_dir / (item["help"] + ".html")).is_file()]
+        if missing_help or not (help_dir / "index.html").is_file():
+            raise ValueError(f"帮助文档不全，相关工具：{', '.join(missing_help) or '首页'}")
+        if (panel_core.SCRIPTS_DIR / "workspace_view.py").is_file():
+            overview = importlib.import_module("workspace_view")
+            if not overview.render().strip():
+                raise ValueError("工作区总览页面为空")
+        result = subprocess.run([program, *argv], cwd=str(resources), env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=20,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (ImportError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print("自检异常       :", exc)
+        return 1
+    if result.returncode != 0 or result.stdout.strip() != panel_core.PROBE_OUTPUT:
+        print("探针输出异常   :", result.returncode, (result.stdout or result.stderr)[:200])
         return 1
     print("自检通过")
     return 0
@@ -735,7 +746,7 @@ class ToolCard(QtWidgets.QFrame):
         row.addLayout(col, 1)
 
         if not tool["exists"]:
-            self.status.setText("脚本缺失")
+            self.status.setText("本机扩展未配置" if tool["local_only"] else "脚本缺失")
 
         self.resize_parts()
 
@@ -946,6 +957,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 打开过的工具面板：切换工具页时只摘下来藏好，不销毁 ——
         # 表单值、结果、正在跑的子进程都靠它留着。
         self._panels = {}
+        self._workspace_server = None
         self.groups = []
         for tool in self.tools:
             if tool["group"] not in self.groups:
@@ -1059,6 +1071,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.search.textChanged.connect(self.apply_filter)
         bar.addWidget(self.search, 0, QtCore.Qt.AlignVCenter)
 
+        workspace_btn = QtWidgets.QPushButton("工作区总览")
+        workspace_btn.setObjectName("Secondary")
+        workspace_btn.clicked.connect(self.open_workspace)
+        bar.addWidget(workspace_btn, 0, QtCore.Qt.AlignVCenter)
+
         # 右上角常驻一个「?」：按当前页面给对应帮助（工具页 → 该工具，
         # 分组页 → 本板块全部工具）。点完它会变成返回键。
         self.context_help = QtWidgets.QPushButton("?")
@@ -1069,6 +1086,40 @@ class MainWindow(QtWidgets.QMainWindow):
         self.context_help.clicked.connect(self.open_context_help)
         bar.addWidget(self.context_help, 0, QtCore.Qt.AlignVCenter)
         return bar
+
+    def open_workspace(self):
+        import threading
+        import webbrowser
+
+        from panel_gui import Server
+
+        if self._workspace_server is None:
+            try:
+                server = Server(("127.0.0.1", 0), workspace_only=True)
+            except OSError as exc:
+                self.toast(f"无法启动工作区总览：{exc}")
+                return
+            try:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+            except RuntimeError:
+                server.server_close()
+                self.toast("无法启动工作区总览服务")
+                return
+            self._workspace_server = server
+        url = f"http://127.0.0.1:{self._workspace_server.server_port}/workspace"
+        try:
+            if webbrowser.open(url):
+                return
+        except OSError:
+            pass
+        self.toast(f"请在浏览器打开 {url}")
+
+    def closeEvent(self, event):
+        if self._workspace_server is not None:
+            self._workspace_server.shutdown()
+            self._workspace_server.server_close()
+            self._workspace_server = None
+        super().closeEvent(event)
 
     def _build_pages(self):
         self.pages = {}
@@ -1188,7 +1239,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """主题按钮：在 深色/浅色 之间切，并把选择记住。"""
         new_pref = "light" if self._dark else "dark"
         self._theme_pref = new_pref
-        config.update(theme=new_pref)
+        if not config.update(theme=new_pref):
+            self.toast("主题保存失败，重启后可能恢复原值")
         self.apply_theme(preference=new_pref)
 
     # ---------- 交互 ----------

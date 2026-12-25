@@ -218,6 +218,7 @@
   <div class="search">
     <input id="q" type="search" placeholder="搜索工具 · 按 / 聚焦" autocomplete="off">
   </div>
+  <a href="/workspace" style="color:inherit;white-space:nowrap">工作区总览</a>
 </header>
 
 <main id="main">
@@ -318,7 +319,7 @@
     el.dataset.search = (t.title + " " + t.desc + " " + t.script + " " + t.group).toLowerCase();
 
     const args = t.oneoff
-      ? `<div class="args"><input id="arg-${t.id}" placeholder="追加参数（可空）" value="${esc(t.defaultArgs)}"></div>`
+      ? `<div class="args"><input id="arg-${t.id}" placeholder="追加参数（可空）" title="${esc(t.defaultArgs)}"></div>`
       : "";
 
     el.innerHTML = `
@@ -331,7 +332,7 @@
       <p class="desc">${esc(t.desc)}</p>
       ${args}
       <div class="card-foot">
-        <span class="status"><i></i><span class="text">${t.exists ? "未启动" : "脚本缺失"}</span></span>
+        <span class="status"><i></i><span class="text">${t.exists ? "未启动" : t.local_only ? "本机扩展未配置" : "脚本缺失"}</span></span>
         <div class="actions">
           <button data-act="output" hidden>输出</button>
           <button class="danger" data-act="stop" hidden>停止</button>
@@ -392,7 +393,7 @@
         stopBtn.hidden = true;
         outBtn.hidden = !run.hasOutput;
       } else {
-        text.textContent = t.exists ? "未启动" : "脚本缺失";
+        text.textContent = t.exists ? "未启动" : t.local_only ? "本机扩展未配置" : "脚本缺失";
         runBtn.disabled = !t.exists;
         runBtn.textContent = "启动";
         stopBtn.hidden = true;
