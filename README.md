@@ -23,32 +23,35 @@ python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --cha
 | 目录 | 用途 | 说明 |
 |---|---|---|
 | `src/` | 面板与打包入口：`launcher.py`、`panel_qt.py`、`panel_core.py` 等 | — |
-| `tools/git_setup/` | Git 环境检测、账户与 SSH 配置 | `git_setup.md` |
+| `tools/git_setup/` | Git 环境检测、账户与 SSH 配置 | `git-setup.md` |
 | `tools/manager/` | 笔记工作区管理：仓库状态、批量提交、建仓库 | `manager.md` |
 | `tools/symbols/` | 符号库维护：提取 / 回填 / 刷新 cwl / 分发 | `symbols.md` |
+| `tools/preamble_sync/` | Math-Note 与十一份笔记样式的递归校验、预览和同步 | [preamble-sync.md](./tools/preamble_sync/preamble-sync.md) |
+| `tools/template_check/` | 五模板隔离构建、日志检查、跨书目标与逐页对比 | [复验说明](./tools/template_check/README.md) |
+| `tools/lesson_bundle/` | 同一份数学内容生成笔记、讲义、演示和讲者版 | [使用说明](./tools/lesson_bundle/README.md) |
 | `tools/progress/` | 写作工作台：只读导航、阶段统计、PDF 预览、受控保存 | `progress.md` |
-| `tools/new_note/` | 从模板新建笔记（复制骨架、清测试内容、`git init`） | `new_note.md` |
-| `tools/outline_tool/` | 大纲创建 / 导出 / 校验 | `outline_tool.md` |
-| `tools/note_tools/` | 单本笔记入口：提交 / 习题模式 / 补导引与小结 | `note_tools.md` |
-| `tools/clean_aux/` | 清理编译产物（只认 LaTeX 上下文） | `clean_aux.md` |
-| `tools/repo_check/` | 仓库体检：规范文件、误跟踪、未提交 | `repo_check.md` |
-| `tools/check_sensitive/` | 提交前扫描本机信息，附 `pre-commit` 钩子模板 | `check_sensitive.md` |
+| `tools/new_note/` | 从大纲建立书稿、生成各书独立文档与资料清单 | [建书说明](./tools/new_note/new-note.md) |
+| `tools/outline_tool/` | 大纲创建 / 导出 / 校验 | `outline-tool.md` |
+| `tools/note_tools/` | 单本笔记入口：提交 / 习题模式 / 补导引与小结 | `note-tools.md` |
+| `tools/clean_aux/` | 清理编译产物（只认 LaTeX 上下文） | `clean-aux.md` |
+| `tools/repo_check/` | 仓库体检：规范文件、误跟踪、未提交 | `repo-check.md` |
+| `tools/check_sensitive/` | 提交前扫描本机信息，附 `pre-commit` 钩子模板 | `check-sensitive.md` |
 | `tools/commit/` | 一键提交：`add → commit → push`，校验 Conventional Commits | `commit.md` |
 | `tools/spec_sync/` | 项目规范副本一致性检查与同步（本机专用，不入库） | `spec_sync.md` |
 | `tools/sync_paths/` | 配置路径检查与修复（本机专用，不入库） | `sync_paths.md` |
 | `tools/video2text/` | 视频转文字（默认字幕，可选本地转写） | `video2text.md` |
-| `tools/pdf_upright/` | PDF 横躺页面就地转正 | `pdf_upright.md` |
-| `tools/watch_notes/` | 笔记目录监测：定时提交推送与裁剪历史 | `watch_notes.md` |
-| `tools/doc_audit/` | 文档体检：规范副本、字符上限、preamble 同源组、覆盖、台账、悬空引用、日志滞后、record 词表、检查点格式、README 节序 | `doc_audit.md` |
+| `tools/pdf_upright/` | PDF 横躺页面就地转正 | `pdf-upright.md` |
+| `tools/watch_notes/` | 笔记目录监测：定时提交推送与裁剪历史 | `watch-notes.md` |
+| `tools/doc_audit/` | 检查模板文档、笔记资料、共享样式、链接、日志及检查点格式 | [文档体检](./tools/doc_audit/doc-audit.md) |
 | `tools/sensitive_scan/` | 提示词守卫与敏感词全库扫描 | `README.md` |
-| `tools/doc_hygiene/` | 文档卫生：过时引用、风格、检查点积压 | `doc_hygiene.md` |
-| `tools/materials_check/` | 素材核对：图数、TOC、页眉页码、干跑对盘、判词新鲜度 | `materials_check.md` |
+| `tools/doc_hygiene/` | 文档卫生：过时引用、风格、检查点积压 | `doc-hygiene.md` |
+| `tools/materials_check/` | 素材核对：图数、TOC、页眉页码、干跑对盘、判词新鲜度 | `materials-check.md` |
 | `tools/terms/` | 术语面板入口：调用工作区 `.workbuddy/tools/terms/` 的体检、映射、候选回流 | `terms.md` |
-| `tools/build_single/` | 只读单章隔离编译（非面板项） | `build_single.md` |
+| `tools/build_single/` | 只读单章隔离编译（非面板项） | `build-single.md` |
 | `tools/tex2docx/` | LaTeX 转 Word 预处理（非面板项） | `preprocess.md` |
-| `tools/show_memory/` | 查看工作记录（已从面板移除） | `show_memory.md` |
+| `tools/show_memory/` | 查看工作记录（已从面板移除） | `show-memory.md` |
 
-每个工具目录包含同名 `.py` 与 `.md`；面板帮助页由图或 HTML 生成，面向使用者，`.md` 面向改代码的人。
+工具目录中的同名 Markdown 或 README 说明参数、输入输出和验证方法。面板另有图示或 HTML 帮助页。
 
 ## 目录结构
 
