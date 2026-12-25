@@ -56,3 +56,4 @@ pandoc main_flat.tex -o out.docx --resource-path="论文目录"
 ## 依赖
 
 Python 标准库 + Pandoc 3.x。不需要 LaTeX 环境（不编译，只做文本改写）。
+输入展开遇到缺失文件、循环或超过递归深度时会中止导出，并报告不完整输入。输出路径不能覆盖主输入文件。

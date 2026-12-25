@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """terms.py — 术语层入口（全量体检 / 注入块 / 节映射 / 表格体检 / 候选回流）
 
-五项命令行入口都在工作区的 `.workbuddy/tools/` 下（注入那件在顶层，其余在 `terms/`），
+五项命令行入口都在工作区的 `.workbuddy/tools/terms/` 下，
 本脚本**只负责调用**并把输出原样透传，判定逻辑一行都不复制：改判据只改 `.workbuddy` 那份。
 
 | 项 | 脚本 | 干什么 |
@@ -43,7 +43,7 @@ from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app
 
 WORKSPACE = _workspace()
 
-#: `.workbuddy/tools/` —— 五项入口都在它下面（注入那件在顶层，其余在 `terms/`）
+#: 五项入口相对工具根目录定位。
 TOOLS_DIR = WORKSPACE / ".workbuddy" / "tools"
 TERMS_DIR = TOOLS_DIR / "terms"
 
@@ -51,7 +51,7 @@ TERMS_DIR = TOOLS_DIR / "terms"
 #:   "book" = 问书名（回车表示全部书，对 map / lint 有意义）
 #:   "file" = 先问书名再问候选文件
 ITEMS = [
-    ("1", "注入体检（注入块条数 / 字符数）", "glossary_inject.py", ["--check"], "book"),
+    ("1", "注入体检（注入块条数 / 字符数）", "terms/glossary_inject.py", ["--check"], "book"),
     ("2", "术语 × 目映射（全量跑才更新总表）", "terms/map_units.py", [], "book"),
     ("3", "表格体检（结构/语义错误与告警）", "terms/lint.py", [], "book"),
     ("4", "候选回流（模型输出 → 待终审，预演）", "terms/absorb_candidates.py", [], "file"),
@@ -99,7 +99,7 @@ def run_item(key: str, extra: list[str]) -> int:
         print("    （术语层脚本在 .workbuddy/tools/ 下，工作区是不是换了位置？）")
         return 2
 
-    cmd = [python_exe(), "-X", "utf8", str(script)] + prefix + extra
+    cmd = [python_exe(), "-X", "utf8", "-B", str(script)] + prefix + extra
     # flush：子进程直接写同一个 fd，本进程的 stdout 还是行缓冲时会插到它后面
     print(f"  ▸ {title}", flush=True)
     print("    " + " ".join(cmd), flush=True)

@@ -8,7 +8,7 @@
 python note_tools.py
 ```
 
-无命令行参数，全部操作在面板里完成；总面板选项 7。
+总面板选项 7。也可指定 `--note <书> --action exercise`，或用 `--action intro-summary --scope both` 预览后确认。仅补导引小结显式指定 `--yes` 时免确认。找不到指定笔记或子程序失败时返回非零状态。
 
 ## 笔记清单
 

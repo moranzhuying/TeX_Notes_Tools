@@ -228,9 +228,10 @@ def drop_noise(text):
     return text, n + k3 + k4
 
 
-def flatten_inputs(main_path, root=None, depth=0, seen=None):
+def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None):
     """递归展开 \\input / \\include，路径以主文件目录为基准（同 LaTeX）。"""
     seen = seen if seen is not None else set()
+    missing = missing if missing is not None else []
     root = root or os.path.dirname(os.path.abspath(main_path))
     text = open(main_path, encoding="utf-8").read()
 
@@ -240,19 +241,22 @@ def flatten_inputs(main_path, root=None, depth=0, seen=None):
             target += ".tex"
         path = os.path.normpath(os.path.join(root, target))
         if not os.path.exists(path):
+            missing.append(("missing", target))
             print(f"  [跳过] 找不到 {target}", file=sys.stderr)
             return ""
         if path in seen or depth > 12:
+            missing.append(("cycle-or-depth", target))
             print(f"  [跳过] 循环引用 {target}", file=sys.stderr)
             return ""
         seen.add(path)
         try:
-            return flatten_inputs(path, root, depth + 1, seen)
+            flattened, _ = flatten_inputs(path, root, depth + 1, seen, missing)
+            return flattened
         finally:
             # 用递归栈语义：返回后解除标记，兄弟节点重复 \input 同一文件是合法复用，不该被丢弃
             seen.discard(path)
 
-    return re.sub(r"\\(?:input|include)\{([^}]*)\}", repl, text)
+    return re.sub(r"\\(?:input|include)\{([^}]*)\}", repl, text), missing
 
 
 def strip_preamble(text):
@@ -300,7 +304,11 @@ def main():
     else:
         print(f"[警告] 没找到 preamble/*.tex 或 {base}/structure.sty，跳过宏展开与定理转换", file=sys.stderr)
 
-    text = strip_preamble(flatten_inputs(args.tex))
+    flattened, missing_inputs = flatten_inputs(args.tex)
+    if missing_inputs:
+        print(f"[中止] 输入展开不完整：{len(missing_inputs)} 项。请补齐输入后重试。", file=sys.stderr)
+        return 1
+    text = strip_preamble(flattened)
 
     text, labels = number_theorems(text, thm_envs)
     text, n_box = convert_plain_envs(text, box_envs)
@@ -312,6 +320,9 @@ def main():
 
     out = args.output or os.path.join(
         base, re.sub(r"\.tex$", "", os.path.basename(args.tex)) + "_flat.tex")
+    if os.path.realpath(out) == os.path.realpath(args.tex):
+        print("[中止] 输出不能覆盖输入主文件。", file=sys.stderr)
+        return 1
     with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 

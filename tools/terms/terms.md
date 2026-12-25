@@ -10,6 +10,8 @@ python -X utf8 WorkingTools/tools/terms/terms.py list     # 列五项
 
 ## 五项
 
+五项入口均位于工作区的 `.workbuddy/tools/terms/`。注入体检须指定书名。只读核验映射时加 `--check`，省略此参数会重新生成映射。
+
 | 项 | 实际命令 | 产出 / 判据 |
 |---|---|---|
 | 注入体检 | `glossary_inject.py --book <书> --check` | 已定条数、未定条数、块字符与预览；同键异译/重复键/表错误拒绝生成 |

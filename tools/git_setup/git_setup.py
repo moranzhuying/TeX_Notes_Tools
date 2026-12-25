@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -39,7 +40,8 @@ def run(cmd, cwd=None, timeout=120):
     """执行外部命令，返回 (是否成功, 标准输出, 标准错误)。"""
     try:
         r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout,
+                            encoding="utf-8", errors="replace", timeout=timeout,
+                            stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW)
         return r.returncode == 0, r.stdout.strip(), r.stderr.strip()
     except FileNotFoundError:
@@ -69,7 +71,7 @@ def ensure_github_443(content):
         return content + sep + SSH_CONFIG_BLOCK, "appended"
 
     end = next((j for j in range(start + 1, len(lines))
-                if re.match(r"\s*Host\s+", lines[j], flags=re.I)), len(lines))
+                if re.match(r"\s*(?:Host|Match)\s+", lines[j], flags=re.I)), len(lines))
     block = lines[start:end]
     fixed, changed = [], False
     host_done = port_done = False
@@ -132,7 +134,7 @@ def load_account():
 
 # ---------------------------------------------------------------- 功能
 
-def check_env():
+def check_env(test=False):
     print("【一】环境检测\n")
     ok, out, _ = run(["git", "--version"])
     print(f"  Git 安装　　　：{out if ok else '✗ 未安装或不在 PATH 中'}")
@@ -156,19 +158,17 @@ def check_env():
     if not has_cfg:
         print("     ↓ 可用本面板选项 3 配置")
 
-    print("\n  连通性测试（可能需要几秒）…")
+    return int(not (test_connection() if test else ok))
+
+
+def test_connection():
     ok, out, err = run(["ssh", "-T", "-o", "BatchMode=yes",
-                        "-o", "StrictHostKeyChecking=accept-new",
+                        "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
                         "git@github.com"], timeout=30)
-    msg = (out + " " + err).strip()
-    if "successfully authenticated" in msg.lower():
-        print("  GitHub 连接　　：✓ 认证成功")
-        m = re.search(r"Hi\s+([^!\s]+)", msg)
-        if m:
-            print(f"  远程账户　　　：{m.group(1)}")
-    else:
-        print("  GitHub 连接　　：✗ 失败")
-        print(f"      {msg[:200]}")
+    message = (out + " " + err).strip()
+    authenticated = ok or "successfully authenticated" in message.lower()
+    print("  ✓ 认证成功" if authenticated else "  ✗ 认证失败，检查 SSH 信任及凭据。")
+    return authenticated
 
 
 def config_git(new_name=None, new_mail=None):
@@ -188,23 +188,24 @@ def config_git(new_name=None, new_mail=None):
     else:
         new_mail = str(new_mail).strip()
 
+    success = True
     if new_name:
         ok, _, err = git(["config", "--global", "user.name", new_name])
         print(f"  用户名已设为 {new_name}" if ok else f"  ✗ 设置失败：{err}")
+        success &= ok
     if new_mail:
         ok, _, err = git(["config", "--global", "user.email", new_mail])
         print(f"  邮箱已设为 {new_mail}" if ok else f"  ✗ 设置失败：{err}")
+        success &= ok
     if not new_name and not new_mail:
         print("  未作改动。")
+    return int(not success)
 
 
 def config_ssh(gen_key=None, write_443=None, test=None):
     """配置 SSH。三个开关给 None 时走交互提问，给值则直接用。"""
     print("【三】配置 SSH\n")
-    account = load_account()
     ssh_dir = Path.home() / ".ssh"
-    ssh_dir.mkdir(mode=0o700, exist_ok=True)
-
     key = ssh_dir / "id_ed25519"
     if key.is_file():
         print(f"  密钥已存在：{key.name}")
@@ -215,14 +216,22 @@ def config_ssh(gen_key=None, write_443=None, test=None):
         else:
             want = bool(gen_key)
         if want:
-            ok, out, err = run(["ssh-keygen", "-t", "ed25519", "-N", "",
-                                "-C", account or "note", "-f", str(key)])
+            pub = key.with_suffix(".pub")
+            if key.is_symlink() or pub.exists() or pub.is_symlink():
+                print("  ✗ 密钥路径已有内容，请先检查现有密钥对。")
+                return 1
+            ssh_dir.mkdir(mode=0o700, exist_ok=True)
+            ok, _, err = run(["ssh-keygen", "-t", "ed25519", "-N", "",
+                              "-C", load_account() or "note", "-f", str(key)])
             print("  ✓ 已生成密钥" if ok else f"  ✗ 生成失败：{err}")
+            if not ok:
+                return 1
         else:
             print("  跳过密钥生成。")
 
     cfg_file = ssh_dir / "config"
-    content = cfg_file.read_text(encoding="utf-8", errors="replace") if cfg_file.is_file() else ""
+    original = cfg_file.read_bytes() if cfg_file.is_file() else None
+    content = original.decode("utf-8") if original is not None else ""
     new_content, state = ensure_github_443(content)
     if state == "already":
         print("  SSH config 已指向 ssh.github.com:443 ✓")
@@ -233,7 +242,23 @@ def config_ssh(gen_key=None, write_443=None, test=None):
         else:
             want = bool(write_443)
         if want:
-            cfg_file.write_text(new_content, encoding="utf-8", newline="")
+            if ssh_dir.is_symlink() or cfg_file.is_symlink():
+                print("  ✗ SSH 配置路径指向链接，已停止写入。")
+                return 1
+            ssh_dir.mkdir(mode=0o700, exist_ok=True)
+            if original is None:
+                with cfg_file.open("x", encoding="utf-8", newline="") as stream:
+                    stream.write(new_content)
+            else:
+                with NamedTemporaryFile(prefix="config-backup-", dir=ssh_dir, delete=False) as backup:
+                    backup.write(original)
+                    print(f"  原配置备份：{backup.name}")
+                with NamedTemporaryFile(prefix="config-update-", dir=ssh_dir, delete=False) as update:
+                    update.write(new_content.encode("utf-8"))
+                if cfg_file.read_bytes() != original or cfg_file.is_symlink():
+                    print(f"  ✗ 配置在预览后变化。预备文件：{update.name}")
+                    return 1
+                os.replace(update.name, cfg_file)
             print("  ✓ 已写入 ~/.ssh/config" if state == "appended"
                   else "  ✓ 已在原有 Host github.com 段内补上 443")
 
@@ -245,14 +270,9 @@ def config_ssh(gen_key=None, write_443=None, test=None):
             print(f"  {line}")
         print("  " + "-" * 60)
 
-    ans = input("\n  现在测试连通性？[y/N] ").strip().lower()
-    if ans in ("y", "yes"):
-        ok, out, err = run(["ssh", "-T", "-o", "BatchMode=yes",
-                            "-o", "StrictHostKeyChecking=accept-new",
-                            "git@github.com"], timeout=30)
-        msg = (out + " " + err).strip()
-        print("  ✓ 认证成功：" + msg.splitlines()[0] if "successfully authenticated" in msg.lower()
-              else "  ✗ 失败：" + msg[:200])
+    if test is None:
+        test = input("\n  现在测试连通性？[y/N] ").strip().lower() in ("y", "yes")
+    return int(not test_connection()) if test else 0
 
 
 # ---------------------------------------------------------------- 面板
@@ -280,8 +300,7 @@ def parse_cli(argv):
     ap.add_argument("--gen-key", action="store_true", help="生成 ed25519 密钥")
     ap.add_argument("--write-443", action="store_true", help="写 ssh config 的 443 端口")
     ap.add_argument("--test", action="store_true", help="测试连通性")
-    known, _unknown = ap.parse_known_args(argv)
-    return known
+    return ap.parse_args(argv)
 
 
 def main():
@@ -290,16 +309,20 @@ def main():
     except Exception:
         pass
 
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__)
+        return 0
     cli = parse_cli(sys.argv[1:])
-    if cli.check:
-        check_env()
-        return 0
-    if cli.account:
-        config_git(cli.name, cli.email)
-        return 0
-    if cli.ssh:
-        config_ssh(gen_key=cli.gen_key, write_443=cli.write_443, test=cli.test)
-        return 0
+    try:
+        if cli.check:
+            return check_env(test=cli.test)
+        if cli.account:
+            return config_git(cli.name or "", cli.email or "")
+        if cli.ssh:
+            return config_ssh(gen_key=cli.gen_key, write_443=cli.write_443, test=cli.test)
+    except (OSError, UnicodeError) as error:
+        print(f"  ✗ 配置操作失败：{error}")
+        return 1
 
     actions = {"1": check_env, "2": config_git, "3": config_ssh}
 

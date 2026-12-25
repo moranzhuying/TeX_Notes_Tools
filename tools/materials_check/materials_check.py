@@ -32,11 +32,21 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import app_paths
+
+
+class Unavailable(Exception):
+    """A requested check lacks its inputs."""
+
 
 ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8,
          "IX": 9, "X": 10, "XI": 11, "XII": 12, "XIII": 13, "XIV": 14, "XV": 15,
@@ -117,7 +127,9 @@ def units_of_book(base: Path):
 
 def check_manifest(book: str, base: Path) -> list[str]:
     bad, tot_img, tot_seg = [], 0, 0
+    checked = 0
     for sec, name, u, nd in units_of_book(base):
+        checked += 1
         rec = nd / "record.md"
         segs = u.get("segs") or []
         imgs = sorted((nd / "images").glob("*.png")) if (nd / "images").is_dir() else []
@@ -138,6 +150,8 @@ def check_manifest(book: str, base: Path) -> list[str]:
             want = (p0 - off, p1 - off)
             if want != (pr[1], pr[2]):
                 bad.append(f"{sec}/{name} 印刷页 {pr[1]}-{pr[2]} != 复算 {want[0]}-{want[1]}")
+    if not checked:
+        raise Unavailable("没有可核对的 cuts 单元")
     print(f"[manifest] {book}: 图 {tot_img} 张，segs {tot_seg} 段，问题 {len(bad)} 条")
     for b in bad[:20]:
         print("   ", b)
@@ -229,8 +243,7 @@ def check_toc(book: str, base: Path, notes: Path) -> list[str]:
     toc = toc_units(book, notes)
     disk = disk_units(base)
     if not toc:
-        print(f"[toc] {book}: TOC 无可解析目表，跳过")
-        return []
+        raise Unavailable(f"{book}: TOC 无可解析目表")
     missing = sorted(set(toc) - set(disk))
     extra = sorted(set(disk) - set(toc))
     print(f"[toc] {book}: TOC {len(toc)} 目，磁盘 {len(disk)} 目，"
@@ -290,8 +303,7 @@ def check_heads(book: str, base: Path, ebook: Path) -> list[str]:
     try:
         import pymupdf
     except ImportError:
-        print("[heads] 需要 pymupdf，跳过")
-        return []
+        raise Unavailable("需要 pymupdf")
     docs: dict[str, object] = {}
     ok = no_read = miss = 0
     bad = []
@@ -322,6 +334,8 @@ def check_heads(book: str, base: Path, ebook: Path) -> list[str]:
             miss += 1
             shown = " | ".join(f"{c}.{p}" if c else str(p) for c, p in reads[:3])
             bad.append(f"{sec}/{name} p{pdf[1]} 台账 {pr[1]} 读作「{shown}」")
+    if not ok and not bad and not miss:
+        raise Unavailable("没有可读取的页码")
     print(f"[heads] {book}: 一致 {ok}，无页码 {no_read}，不一致 {miss}")
     for b in bad[:20]:
         print("   ", b)
@@ -345,6 +359,8 @@ def check_disk(book: str, base: Path, dump: Path) -> list[str]:
         sec = cj.parent.relative_to(base).as_posix()
         for name, u in json.loads(cj.read_text(encoding="utf-8"))["units"].items():
             disk[(sec, name)] = key(u)
+    if not ran:
+        raise Unavailable("干跑输入为空")
     diff = [k for k in sorted(set(ran) | set(disk)) if ran.get(k) != disk.get(k)]
     print(f"[disk] {book}: 干跑 {len(ran)} 目，磁盘 {len(disk)} 目，差异 {len(diff)} 目")
     for k in diff[:10]:
@@ -361,9 +377,10 @@ def check_fresh(book: str, base: Path, state: Path) -> list[str]:
     """判词指纹：每目录图像的 (名字, 大小, mtime) 摘要逐目拼接，再整体摘要。"""
     f = state / "materials-split" / f"check-{book}.json"
     if not f.exists():
-        print(f"[fresh] {book}: 无判词文件，跳过")
-        return []
+        raise Unavailable(f"{book}: 无判词文件")
     j = json.loads(f.read_text(encoding="utf-8"))
+    if not j:
+        raise Unavailable("判词为空")
     stale = []
     for sec in sorted(j):
         items = []
@@ -386,10 +403,10 @@ def check_fresh(book: str, base: Path, state: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="素材（按目切图）收口核对")
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parents[3]),
+    ap.add_argument("--root", default=str(app_paths.workspace()),
                     help="工作区根（含 Learning/LaTeXNotes/）")
     ap.add_argument("--book", action="append", default=[], help="只查指定书，可重复")
-    ap.add_argument("--all", action="store_true", help="全部检查（默认 manifest+toc+fresh）")
+    ap.add_argument("--all", action="store_true", help="全部检查（disk 需另给输入，默认 manifest+toc）")
     ap.add_argument("--manifest", action="store_true")
     ap.add_argument("--toc", action="store_true")
     ap.add_argument("--heads", action="store_true", help="需要来源 PDF")
@@ -397,41 +414,56 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--ebook-root", default="", help="电子书根（含各册 PDF）")
     ap.add_argument("--state-dir", default="", help="素材状态目录（默认 <root>/.workbuddy）")
+    ap.add_argument("--json", action="store_true", help="输出每书每项诊断")
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
     notes = root / "Learning/LaTeXNotes"
     state = Path(args.state_dir) if args.state_dir else root / ".workbuddy"
     ebook = Path(args.ebook_root) if args.ebook_root else default_ebook(root)
-    books = args.book or books_of(root)
-    if not books:
-        print("没找到书：确认 --root 指向含 Learning/LaTeXNotes/ 的目录")
-        return 2
-
-    want_heads = args.heads or args.all
-    if want_heads and not ebook.is_dir():
-        print(f"[heads] 电子书根不存在：{ebook}（用 --ebook-root 指定）")
-        want_heads = False
-    run_manifest = args.manifest or args.all or not (args.toc or args.heads or args.disk or args.fresh)
-    run_toc = args.toc or args.all or not (args.manifest or args.heads or args.disk or args.fresh)
-    run_fresh = args.fresh or args.all
-
-    problems = []
-    for book in books:
+    available = books_of(root)
+    books = args.book or available
+    default = not (args.toc or args.manifest or args.heads or args.disk or args.fresh)
+    checks = [
+        ("manifest", args.manifest or args.all or default, check_manifest, ()),
+        ("toc", args.toc or args.all or default, check_toc, (notes,)),
+        ("heads", args.heads or args.all, check_heads, (ebook,)),
+        ("disk", bool(args.disk), check_disk, (Path(args.disk),)),
+        ("fresh", args.fresh or args.all, check_fresh, (state,)),
+    ]
+    rows = []
+    for book in books or [""]:
         base = notes / book / "Materials"
-        if run_manifest:
-            problems += check_manifest(book, base)
-        if run_toc:
-            problems += check_toc(book, base, notes)
-        if want_heads:
-            problems += check_heads(book, base, ebook)
-        if args.disk:
-            problems += check_disk(book, base, Path(args.disk))
-        if run_fresh:
-            problems += check_fresh(book, base, state)
-
-    print(f"\n合计问题 {len(problems)} 条")
-    return 1 if problems else 0
+        for key, enabled, check, extra in checks:
+            if not enabled:
+                continue
+            output = io.StringIO()
+            issues = []
+            try:
+                if book not in available or not base.resolve().is_relative_to(notes.resolve()):
+                    raise ValueError("未找到有效的书及 Materials 目录")
+                if key == "heads" and not ebook.is_dir():
+                    raise Unavailable("缺电子书目录，请指定 --ebook-root")
+                with contextlib.redirect_stdout(output):
+                    issues = check(book, base, *extra)
+                status = "failed" if issues else "passed"
+            except Unavailable as exc:
+                status, issues = "skipped", [str(exc)]
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, IndexError) as exc:
+                status, issues = "error", [str(exc)]
+            row = dict(book=book, check=key, status=status, issues=issues, detail=output.getvalue().strip())
+            rows.append(row)
+            if not args.json:
+                print(row["detail"] or f"[{key}] {book} {status} {' '.join(issues)}")
+    states = {row["status"] for row in rows}
+    status = ("error" if "error" in states else "failed" if "failed" in states else
+              "incomplete" if "skipped" in states else "passed")
+    if args.json:
+        print(json.dumps(dict(schema_version=1, operation="materials-check",
+                              status=status, checks=rows), ensure_ascii=False))
+    else:
+        print(f"检查结果 {status}，共 {len(rows)} 项，跳过 {sum(r['status']=='skipped' for r in rows)} 项")
+    return {"passed": 0, "failed": 1, "error": 2, "incomplete": 3}[status]
 
 
 if __name__ == "__main__":

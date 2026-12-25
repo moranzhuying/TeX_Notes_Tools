@@ -37,7 +37,8 @@ dump 路径）。退出码：0 表示无问题，1 表示有问题，2 表示没
 | `disk` | 干跑 dump 与磁盘 `cuts.json` 逐目比 `(start.page, start.y, segs)` | 一条 dump |
 | `fresh` | `check-<书>.json` 的判词指纹是否等于当前图 | 状态目录 |
 
-`--root` 指工作区根（含 `Learning/LaTeXNotes/`），默认从脚本位置向上三级推。
+`--root` 指工作区根（含 `Learning/LaTeXNotes/`），默认使用公共工作区配置。
+`--json` 输出各书的逐项结果。通过、发现问题、输入错误、缺前置资料而未完成分别返回 0、1、2、3。跳过的检查不计为通过。
 `--ebook-root` 指含各册 PDF 的那一层，默认试 `<工作区旁>/电子书/00_Bourbaki` 与
 `<工作区旁>/电子书` 两处。`--state-dir` 默认 `<root>/.workbuddy`。
 

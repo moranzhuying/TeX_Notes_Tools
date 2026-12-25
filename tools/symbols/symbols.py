@@ -15,8 +15,8 @@ symbols.py — 笔记符号管理面板（交互式）
                                   可删除任意现有符号（仍被正文或符号库内部引用的
                                   先警告），也可就地修改符号的定义 / 参数说明 / 注释
     6. 引入新的记号               向 [模块 VI] 插入定义：先选归属子段（代数 / 几何 /
-                                  分析，可输入数字，也可新建子段），再写入模板、
-                                  分发到各子文件夹，并自动刷新 custom.cwl
+                                   分析，可输入数字，也可新建子段），再写入模板，
+                                   并刷新 custom.cwl
     7. 退出
 
 配置文件：脚本同目录 symbols.conf（root / template / cwl），命令行参数优先。
@@ -25,9 +25,9 @@ symbols.py — 笔记符号管理面板（交互式）
 结构档案：脚本同目录 notes_tree.json（记录目录结构，用于对比差异）
 
 命令行模式（不进面板，便于批处理）：
-    python symbols.py --all --write        回填 + 刷新补全 + 分发
+    python symbols.py --all --write        回填、刷新补全、显示差异
     python symbols.py --cwl --write        只刷新 TeXStudio 补全
-    python symbols.py --distribute --write 只分发
+    python symbols.py --distribute         只显示各笔记与符号源的差异
     python symbols.py --drop NAME --write  删除指定符号
 
 """
@@ -36,9 +36,9 @@ import datetime
 import json
 import os
 import re
-import shutil
 import sys
 import pathlib
+from tempfile import mkdtemp
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent))
@@ -169,18 +169,21 @@ def symbol_file(note_dir):
     return old if old.is_file() else new
 
 
-def backup(path, tag=None, force=False):
-    """备份文件。
-
-    structure.sty / preamble/macros.tex 默认不备份（笔记端的可由模板重新分发）；
-    但模板自身是唯一真源，调用时须传 force=True 保留可回滚副本。
-    """
+def backup(path):
+    """在样式树之外保存并验证备份，且保留每次操作前的独立版本。"""
     p = pathlib.Path(path)
-    if not force and (p.name == "structure.sty" or (p.name == "macros.tex" and p.parent.name == "preamble")):
-        return None
-    name = f"{path.name}.bak-{tag or stamp()}"
-    target = path.with_name(name)
-    shutil.copy2(path, target)
+    if p.is_symlink():
+        raise ValueError(f"拒绝修改链接指向的文件：{p}")
+    root = _workspace() / ".workbuddy" / "backup" / "symbols"
+    root.mkdir(parents=True, exist_ok=True)
+    archive = pathlib.Path(mkdtemp(prefix="change-", dir=root))
+    payload = p.read_bytes()
+    target = archive / p.name
+    with target.open("xb") as stream:
+        stream.write(payload)
+    if target.read_bytes() != payload:
+        raise OSError(f"备份核验失败：{target}")
+    print(f"  原文件备份：{target}")
     return target
 
 
@@ -852,15 +855,17 @@ def insert_into_symbol_lib(sty_path, new_lines, replace_map=None, section=None):
         at = definition_end(lines, max(defs)) if defs else end
 
     if not payload:
+        backup(sty_path)
         write_text(sty_path, "".join(lines))
         return True
     lines = lines[:at] + payload + lines[at:]
+    backup(sty_path)
     write_text(sty_path, "".join(lines))
     return True
 
 
-def distribute(template_path, notes, quiet=False):
-    """模板 -> 各笔记（逐个备份）。返回同步数量。"""
+def show_distribution_plan(template_path, notes):
+    """查看差异并提示使用现有的样式计划和执行工具。"""
     template_text = read_text(template_path)
     changed = []
     skipped = []
@@ -871,21 +876,18 @@ def distribute(template_path, notes, quiet=False):
         except (OSError, UnicodeDecodeError) as e:
             skipped.append((note, e))
             continue
-    if skipped and not quiet:
-        print("  ! 以下笔记读取失败，已跳过同步：")
-        for note, e in skipped:
-            print(f"    {note}: {e}")
-    if not changed:
-        if not quiet:
-            print(f"  已一致，无需同步（共 {len(notes)} 个）。")
-        return 0
-    tag = stamp()
-    for note, sty in changed:
-        backup(sty, tag)
-        write_text(sty, template_text)
-        if not quiet:
-            print(f"  [已同步] {note}")
-    return len(changed)
+    if skipped:
+        print("  ! 以下笔记读取失败：")
+        for note, error in skipped:
+            print(f"    {note}: {error}")
+    for note, _ in changed:
+        print(f"  [与符号源不同] {note}")
+    if changed:
+        print("  同源样式的分发请使用 preamble_sync.py plan/apply。")
+        print("  对自定义符号源和非同源目录，先查阅差异再逐个处理。")
+    elif not skipped:
+        print(f"  符号文件已一致（共 {len(notes)} 个）。")
+    return not skipped
 
 
 def refresh_cwl(template_path, cwl_path):
@@ -1191,7 +1193,7 @@ def action_backfill(ctx):
     new_lines, replace_map, skipped = [], {}, []
     # 同一个新符号可能被多本笔记各自提取（档案按「笔记」分桶），若不按命令名去重，
     # 会在模板里插入多行同名 \newcommand，编译时以「! LaTeX Error: Command \X
-    # already defined.」中止，并随 distribute 扩散到所有笔记。此处只登记首次来源。
+    # already defined.」中止。此处只登记首次来源。
     seen_new = set()
     for note in sorted(pending):
         for day in sorted(pending[note]):
@@ -1213,7 +1215,6 @@ def action_backfill(ctx):
     if not new_lines and not replace_map:
         print("  提取档案中的符号均已在模板中，无需回填。")
     else:
-        backup(ctx["template"], force=True)
         ok = insert_into_symbol_lib(ctx["template"], new_lines, replace_map)
         if not ok:
             print("  ! 模板结构异常，已中止。")
@@ -1221,9 +1222,7 @@ def action_backfill(ctx):
         print(f"  已写入模板 preamble/macros.tex：新增 {len(new_lines)} 个，"
               f"补注来源 {len(replace_map)} 个")
         notes = find_notes(ctx["root"], ctx["template"])
-        n = distribute(ctx["template"], notes, quiet=False)
-        if n == 0:
-            print("  各子文件夹均已包含这些符号。")
+        show_distribution_plan(ctx["template"], notes)
     if skipped:
         print(f"  （{len(skipped)} 个符号已标注过来源，未重复处理）")
 
@@ -1342,6 +1341,7 @@ def remove_symbols(ctx, picked, total, scan, notes, lib):
         print("  模板中未找到这些符号。")
         return
 
+    backup(ctx["template"])
     write_text(ctx["template"], "".join(keep))
     # 同步清掉提取档案里的同名条目，否则下次回填会把刚删的符号又加回来
     if removed:
@@ -1357,7 +1357,7 @@ def remove_symbols(ctx, picked, total, scan, notes, lib):
     print(f"\n  已从符号库删除 {len(removed)} 个符号：")
     for n in removed:
         print(f"      \\{n}")
-    distribute(ctx["template"], notes, quiet=False)
+    show_distribution_plan(ctx["template"], notes)
     refresh_cwl(ctx["template"], ctx["cwl"])
 
 
@@ -1407,7 +1407,7 @@ def edit_symbols(ctx, picked, template_symbols, notes):
     print(f"\n  已修改 {len(replace_map)} 个符号：")
     for line in replace_map.values():
         print(f"    {line}")
-    distribute(ctx["template"], notes, quiet=False)
+    show_distribution_plan(ctx["template"], notes)
     refresh_cwl(ctx["template"], ctx["cwl"])
     print("  提示：重启 TeXStudio 后补全说明才会更新。")
 
@@ -1558,7 +1558,7 @@ def action_add(ctx):
 
 
 def _write_symbol(ctx, name, definition, comment, overwrite, section, where):
-    """把一个记号写进模板并分发到各笔记。交互与命令行两条路共用。"""
+    """写入符号源并刷新编辑器补全。"""
     # 覆盖时沿用原定义的前缀（\newcommand / \renewcommand / 带 * 形式），
     # 否则把 \renewcommand 的符号重写成 \newcommand 会在每份 structure.sty 报 already defined
     pre = None
@@ -1579,10 +1579,6 @@ def _write_symbol(ctx, name, definition, comment, overwrite, section, where):
         line += f"    % {comment}"
 
     notes = find_notes(ctx["root"], ctx["template"])
-    if not notes:
-        print("  ! 未扫描到子文件夹，已中止。")
-        return
-    backup(ctx["template"], force=True)
     ok = insert_into_symbol_lib(
         ctx["template"],
         [] if overwrite else [line],
@@ -1591,14 +1587,14 @@ def _write_symbol(ctx, name, definition, comment, overwrite, section, where):
     )
     if not ok:
         print("  ! 模板结构异常（未找到指定子段？），已中止。")
-        return
+        return False
     print()
     print(f"  已写入模板 [模块 VI]：{where}")
     print(f"    {line}")
-    n = distribute(ctx["template"], notes, quiet=True)
-    print(f"  已同步到 {n} 个子文件夹的 preamble/macros.tex")
+    show_distribution_plan(ctx["template"], notes)
     refresh_cwl(ctx["template"], ctx["cwl"])
     print("  提示：重启 TeXStudio 后即可补全（编辑器只在启动时读取补全文件）。")
+    return True
 
 
 def action_add_cli(ctx, name, definition, comment, overwrite):
@@ -1624,9 +1620,9 @@ def action_add_cli(ctx, name, definition, comment, overwrite):
     if has_bare_percent(definition):
         print("  ! 定义里有未转义的 %（会把后面整行吞成注释），如需百分号请写 \\%。")
         return 1
-    _write_symbol(ctx, candidate, definition, str(comment or ""), exists,
-                  None, "末尾（未分段）")
-    return 0
+    written = _write_symbol(ctx, candidate, definition, str(comment or ""), exists,
+                            None, "末尾（未分段）")
+    return 0 if written else 1
 
 
 # ================================================================ 面板
@@ -1744,16 +1740,20 @@ def cli_run(args, ctx):
     if not (do_m or do_d or do_c or do_x):
         print("\n未指定动作；直接运行脚本可进入交互面板。")
         return 0
+    if do_d and not (do_m or do_c or do_x):
+        return 0 if show_distribution_plan(ctx["template"], notes) else 1
     if not args.write:
         print("\n预览模式：加 --write 才会写入。")
+        if do_d:
+            show_distribution_plan(ctx["template"], notes)
         return 0
 
     if do_m and (diff["additions"] or diff["comments"]):
         marker = f"合并自 {'、'.join(sorted({s for i in diff['additions'].values() for s in i['sources']}))}"
         block = [rewrite_comment(i["line"], marker) for i in diff["additions"].values()]
         repl = {k: rewrite_comment(v["line"], f"更新于 {today()}") for k, v in diff["comments"].items()}
-        backup(ctx["template"], force=True)
-        insert_into_symbol_lib(ctx["template"], block, repl)
+        if not insert_into_symbol_lib(ctx["template"], block, repl):
+            return 1
         print(f"已回填：新增 {len(block)} 个，注释更新 {len(repl)} 处")
     if do_x:
         text = read_text(ctx["template"])
@@ -1783,7 +1783,7 @@ def cli_run(args, ctx):
             kept.append(lines[i])
             i += 1
         if removed:
-            backup(ctx["template"], force=True)
+            backup(ctx["template"])
             write_text(ctx["template"], "".join(kept))
             print(f"已删除：{'、'.join('\\' + n for n in removed)}")
         else:
@@ -1791,8 +1791,7 @@ def cli_run(args, ctx):
     if do_c:
         refresh_cwl(ctx["template"], ctx["cwl"])
     if do_d:
-        print("分发到各子文件夹：")
-        distribute(ctx["template"], notes)
+        return 0 if show_distribution_plan(ctx["template"], notes) else 1
     return 0
 
 
@@ -1800,9 +1799,9 @@ def main():
     parser = argparse.ArgumentParser(description="笔记符号管理（直接运行进入交互面板）")
     parser.add_argument("--cwl", action="store_true", help="刷新 TeXStudio 补全")
     parser.add_argument("--merge", action="store_true", help="回填：各笔记 -> 模板")
-    parser.add_argument("--distribute", action="store_true", help="分发：模板 -> 各笔记")
+    parser.add_argument("--distribute", action="store_true", help="只比较符号源与各笔记，给出分发入口")
     parser.add_argument("--drop", nargs="*", default=None, help="从模板删除指定符号")
-    parser.add_argument("--all", action="store_true", help="回填 + 刷新补全 + 分发")
+    parser.add_argument("--all", action="store_true", help="回填、刷新补全、显示分发差异")
     parser.add_argument("--extract", action="store_true",
                         help="提取各笔记的新符号到提取档案")
     parser.add_argument("--add-name", help="引入新记号：命令名（不含反斜杠）")

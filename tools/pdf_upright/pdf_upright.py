@@ -42,7 +42,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
@@ -312,80 +311,113 @@ def parse_selection(text, n):
     return picked or None
 
 
-def backup_root():
-    """就地修复时原件去哪儿：系统临时目录下的一个带时间戳的兄弟目录。"""
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    root = Path(tempfile.gettempdir()) / f"pdf_upright_backup-{stamp}"
-    n = 1
-    while root.exists():                     # 同一秒跑两次也不撞车
-        n += 1
-        root = Path(tempfile.gettempdir()) / f"pdf_upright_backup-{stamp}-{n}"
-    return root
+def output_plan(rows, outdir=None, in_place=False):
+    """Resolve every source and destination before processing any PDF."""
+    sources = []
+    for filename, info in rows:
+        if info is None:
+            raise ValueError("至少有一份 PDF 无法读取，未写入任何文件。")
+        if info["sideways"]:
+            path = Path(filename).absolute()
+            if path.is_symlink() or path.stat().st_nlink > 1:
+                raise ValueError(f"PDF 路径存在链接，已取消：{path}")
+            if path not in sources:
+                sources.append(path)
+    if not sources:
+        return []
+    if in_place:
+        return [(src, src, src.stat()) for src in sources]
+    if outdir is None:
+        raise ValueError("请选择输出目录或明确指定 --in-place。")
+    root = Path(outdir).absolute()
+    try:
+        common = Path(os.path.commonpath([str(src.parent) for src in sources]))
+    except ValueError as error:
+        raise ValueError("请分别处理位于不同盘的 PDF。") from error
+    destinations = set()
+    plan = []
+    for src in sources:
+        dst = root / src.relative_to(common)
+        if dst.exists() or dst.is_symlink():
+            raise ValueError(f"输出已存在或包含链接：{dst}")
+        key = str(dst).casefold()
+        if key in destinations:
+            raise ValueError(f"输出路径冲突：{dst}")
+        destinations.add(key)
+        plan.append((src, dst, src.stat()))
+    return plan
 
 
-def run_convert(rows, outdir=None, assume_yes=False, ccw=False):
-    """转换 rows 里标了需转正的项。返回成功份数。
+def fingerprint(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
-    不给 `outdir` 时就地覆盖原文件（覆盖前把原件备份到临时目录）；
-    给了 `outdir` 则原件不动，结果写到那个目录。
-    `ccw=True` 表示内容躺反了，按逆时针 90° 转正。
-    """
-    targets = [f for f, info in rows if info and info["sideways"]]
-    if not targets:
+
+def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
+    """返回 (成功份数, 失败份数)。写入前核对完整映射。"""
+    try:
+        plan = output_plan(rows, outdir, in_place)
+    except (OSError, ValueError) as error:
+        print(f"  ✗ {error}")
+        return 0, 1
+    if not plan:
         print("  没有需要转正的页面。")
-        return 0
-    out_root = None
-    if outdir:
-        out_root = Path(outdir).resolve()
-        # -o 的语义是「原件不动」；指到源目录就会直接覆盖原件，等于悄悄改成就地模式
-        clash = [Path(f) for f in targets
-                 if (out_root / Path(f).name).resolve() == Path(f).resolve()]
-        if clash:
-            print(f"  ✗ 输出目录就是源目录，会覆盖原件：{clash[0].parent}")
-            print("    -o 表示「原件不动」，请换一个输出目录；要就地覆盖就别传 -o。")
-            return 0
+        return 0, 0
+    for src, dst, _ in plan:
+        print(f"  {src} → {dst}")
     if not assume_yes:
-        where = outdir or "就地覆盖原文件（原件备份到临时目录）"
-        ans = input(f"\n  转换这 {len(targets)} 份？{where} [y/N] ").strip().lower()
-        if ans not in ("y", "yes"):
-            print("  已取消。")
-            return 0
-    done = 0
-    backup_dir = None
-    for f in targets:
-        src = Path(f)
-        if outdir:
-            dst = Path(outdir) / src.name
-            work = dst
-        else:
-            dst = src
-            work = src.with_name(src.name + ".upright.tmp")
-            if backup_dir is None:
-                backup_dir = backup_root()
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            # 备份名带上完整路径（分隔符压平），否则 -r 扫到不同目录下的同名 PDF 会互相覆盖
-            flat = str(src.resolve()).replace(":", "").replace("\\", "_").replace("/", "_")
-            shutil.copy2(src, backup_dir / flat)
         try:
-            r = convert(f, str(work), ccw)
-        except Exception as e:
-            print(f"  ✗ {src.name}：{type(e).__name__} {e}")
-            if work != dst and work.exists():
-                work.unlink()
-            continue
-        if work != dst:
-            os.replace(work, dst)
-        done += 1
-        note = "" if not r["kept"] else f"，{r['kept']} 页原样保留"
-        print(f"  ✓ {src.name}　转正 {r['fixed']} 页{note}"
-              f"　{human(r['size_before'])} → {human(r['size_after'])}")
-        print(f"      → {dst}")
-    if done:
-        if outdir:
-            print(f"\n  完成 {done} 份。原件未改动。")
-        else:
-            print(f"\n  完成 {done} 份，已就地覆盖。原件备份：{backup_dir}")
-    return done
+            confirmed = input(f"\\n  转换这 {len(plan)} 份？[y/N] ").strip().lower() in {"y", "yes"}
+        except (EOFError, KeyboardInterrupt):
+            confirmed = False
+        if not confirmed:
+            print("  已取消。")
+            return 0, 0
+    done = failed = 0
+    backup_dir = None
+    for number, (src, dst, expected) in enumerate(plan, 1):
+        work = None
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not in_place and (dst.exists() or dst.is_symlink()):
+                raise ValueError("输出目标在预览后发生变化")
+            if fingerprint(src.stat()) != fingerprint(expected) or src.is_symlink():
+                raise ValueError("输入在预览后发生变化")
+            if in_place:
+                if backup_dir is None:
+                    backup_dir = Path(tempfile.mkdtemp(prefix="pdf-upright-backup-"))
+                    print(f"  原件备份：{backup_dir}")
+                archive = backup_dir / f"{number:04d}" / src.name
+                archive.parent.mkdir()
+                with src.open("rb") as source, archive.open("xb") as backup:
+                    shutil.copyfileobj(source, backup)
+                if archive.stat().st_size != expected.st_size:
+                    raise OSError("原件备份大小不符")
+                print(f"  备份 {archive} ← {src}")
+            with tempfile.NamedTemporaryFile(prefix=".pdf-upright-", suffix=".pdf",
+                                             dir=dst.parent, delete=False) as stage:
+                work = Path(stage.name)
+            result = convert(str(src), str(work), ccw)
+            if fingerprint(src.stat()) != fingerprint(expected) or src.is_symlink():
+                raise ValueError("转换过程中输入发生变化")
+            if in_place:
+                os.replace(work, dst)
+                work = None
+            else:
+                os.link(work, dst)
+            done += 1
+            print(f"  ✓ {dst}，转正 {result['fixed']} 页")
+        except Exception as error:
+            failed += 1
+            print(f"  ✗ {src}：{type(error).__name__} {error}")
+        finally:
+            if work is not None:
+                try:
+                    work.unlink(missing_ok=True)
+                except OSError as error:
+                    print(f"  ✗ 临时文件未清理：{work}（{error}）")
+                    failed += 1
+    print(f"  完成 {done} 份，失败 {failed} 份。")
+    return done, failed
 
 
 def preflight(files):
@@ -450,7 +482,7 @@ def interactive():
     print("=" * 68)
     print("  修「横版幻灯片被打印成 A4 纵向、内容转了 90°」的 PDF：")
     print("  裁掉白边与侧边水印列，再把页面转正成 16:9 横向。不重新编码，画质不变。")
-    print("  默认就地修复原文件；覆盖前会把原件备份到系统临时目录。")
+    print("  默认只预检；写入时必须选择输出目录或明确 --in-place。")
     print()
 
     outdir = None
@@ -465,7 +497,7 @@ def interactive():
         if kind == "file":                       # 直接给了一份 PDF：只处理它
             print()
             rows = preflight([str(path)])
-            run_convert(rows, outdir, assume_yes=True, ccw=ccw)
+            run_convert(rows, outdir, assume_yes=True, ccw=ccw, in_place=outdir is None)
             if not pause():
                 return 0
             continue
@@ -528,7 +560,7 @@ def interactive():
             if not chosen:
                 print("  选中的都不需要转正。")
             else:
-                run_convert(chosen, outdir, assume_yes=True, ccw=ccw)   # 已用编号选过，不再二次确认
+                run_convert(chosen, outdir, assume_yes=True, ccw=ccw, in_place=outdir is None)   # 已用编号选过，不再二次确认
             if not pause():
                 return 0
 
@@ -543,20 +575,22 @@ def cli(argv):
     ccw = "--ccw" in args
     recursive = "-r" in args or "--recursive" in args
     outdir = None
+    in_place = False
     for flag in ("-o", "--out"):
         if flag in args:
             i = args.index(flag)
             if i + 1 < len(args):
                 outdir = args[i + 1]
                 del args[i:i + 2]
-    for flag in ("--dry", "--yes", "--ccw", "-r", "--recursive"):
+    in_place = "--in-place" in args
+    for flag in ("--dry", "--yes", "--ccw", "--in-place", "-r", "--recursive"):
         while flag in args:
             args.remove(flag)
     inputs = [a for a in args if not a.startswith("-")]
     if not inputs:
         print("用法：python pdf_upright.py <文件或目录> ... [--dry] [-o 另存目录] "
-              "[-r 含子目录] [--ccw] [--yes]")
-        print("      默认就地覆盖原文件；-o 则原件不动，结果写到指定目录。")
+              "[-r 含子目录] [--ccw] [--yes] [--in-place]")
+        print("      默认只预检；写入请使用 -o 另存目录或 --in-place。")
         print("      默认顺时针转正；转出来是倒立的话加 --ccw 换逆时针。")
         return 1
 
@@ -572,8 +606,11 @@ def cli(argv):
     if dry:
         print("  仅预检，未写文件。")
         return 0
-    run_convert(rows, outdir, assume_yes=yes, ccw=ccw)
-    return 0
+    if not outdir and not in_place:
+        print("  仅预检，未写文件。请使用 -o 或 --in-place。")
+        return 0
+    done, failed = run_convert(rows, outdir, assume_yes=yes, ccw=ccw, in_place=in_place)
+    return 0 if failed == 0 and done == need else 1
 
 
 def main():

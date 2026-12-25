@@ -142,7 +142,7 @@ def run_in_note(note, script_name):
     script = note / script_name
     if not script.is_file():
         print(f"  ✗ {note.name} 下没有 {script_name}")
-        return
+        return 1
     # 打包成 exe 时没有外部 Python，让 exe 自己当解释器（--exec 模式）
     cmd = ([sys.executable, "--exec", script_name]
            if getattr(sys, "frozen", False) else [sys.executable, script_name])
@@ -155,10 +155,13 @@ def run_in_note(note, script_name):
             print(r.stdout.rstrip())
         if r.stderr:
             print(r.stderr.rstrip())
+        return r.returncode
     except KeyboardInterrupt:
         print("\n  已中断。")
+        return 130
     except OSError as e:
         print(f"  ✗ 启动失败：{e}")
+        return 1
 
 
 # ---------------------------------------------------------------- 补导引与小结
@@ -210,7 +213,7 @@ def action_intro_summary(note, scope=None, assume_yes=False):
     if new_note is None:
         print(f"  ✗ 无法导入 new_note.py：{_NEW_NOTE_IMPORT_ERROR}")
         print("    请检查 WorkingTools/new_note/ 是否存在且无语法错误。")
-        return
+        return 1
 
     if scope is None:
         scope = pick_intro_summary_scope()
@@ -218,7 +221,7 @@ def action_intro_summary(note, scope=None, assume_yes=False):
         # 图形面板直接给 "both"/"intro"/"summary"
         scope = pick_intro_summary_scope(scope)
     if scope is None:
-        return
+        return 2
     do_intro, do_summary = scope
 
     try:
@@ -226,12 +229,12 @@ def action_intro_summary(note, scope=None, assume_yes=False):
             note, do_intro=do_intro, do_summary=do_summary, dry=True, log=_quiet)
     except new_note.OutlineError as e:
         print(f"\n  ✗ {e}")
-        return
+        return 1
 
     print(f"\n  层级模式：{new_note.describe_levels(levels)}")
     if not created and not touched:
         print(f"  没有要动的 —— 导引与小结都在，跳过已存在 {len(skipped)} 处。")
-        return
+        return 0
     print(f"  将新建 {len(created)} 个文件，改动 {len(touched)} 个 index.tex，"
           f"跳过已存在 {len(skipped)} 处")
     for r in created[:20]:
@@ -244,12 +247,12 @@ def action_intro_summary(note, scope=None, assume_yes=False):
         print(f"    …（其余 {len(touched) - 10} 个 index.tex）")
 
     try:
-        ans = input("\n  确认执行？[y/N]：").strip().lower()
+        ans = "yes" if assume_yes else input("\n  确认执行？[y/N]：").strip().lower()
     except (EOFError, KeyboardInterrupt):
         ans = ""
     if ans not in ("y", "yes"):
         print("  已取消。")
-        return
+        return 2
 
     try:
         levels, _depth, created, touched, _skipped = new_note.add_intro_summary(
@@ -257,10 +260,11 @@ def action_intro_summary(note, scope=None, assume_yes=False):
             dry=False, log=_quiet)
     except (new_note.OutlineError, OSError) as e:
         print(f"\n  ✗ 写入失败：{e}")
-        return
+        return 1
 
     print(f"\n  完成：新建 {len(created)} 个文件，改动 {len(touched)} 个 index.tex。")
     print("  改动尚未提交 —— 用「提交并推送」或笔记目录里的 commit.py。")
+    return 0
 
 
 def parse_cli(argv):
@@ -279,11 +283,11 @@ def parse_cli(argv):
 def run_action(note, cli):
     """执行一个指定动作（非交互）。"""
     if cli.action == "commit":
-        run_in_note(note, "commit.py")
+        return run_in_note(note, "commit.py")
     elif cli.action == "exercise":
-        run_in_note(note, "setup_mode.py")
+        return run_in_note(note, "setup_mode.py")
     elif cli.action == "intro-summary":
-        action_intro_summary(note, scope=cli.scope, assume_yes=cli.yes)
+        return action_intro_summary(note, scope=cli.scope, assume_yes=cli.yes)
     return 0
 
 
@@ -306,7 +310,7 @@ def main():
     note = pick_note(root, cli.note)
     if note is None:
         clear()
-        return 0
+        return 2 if cli.note else 0
 
     if cli.action:
         return run_action(note, cli)
