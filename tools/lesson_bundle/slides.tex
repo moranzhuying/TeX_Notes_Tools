@@ -1,0 +1,14 @@
+\newcommand{\LessonBlock}[5]{%
+  \begin{frame}{#2}
+    \begin{#1}{#2}{#3}#4\end{#1}
+    \if\relax\detokenize{#5}\relax\else\note{#5}\fi
+  \end{frame}}
+\newcommand{\LessonReading}[1]{}
+% 仅双屏入口显示备注。
+\title{\LessonTitle}
+\author{\LessonAuthor}
+\date{}
+\begin{document}
+\frame{\titlepage}
+\input{../shared/lesson}
+\end{document}

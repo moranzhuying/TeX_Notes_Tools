@@ -1,0 +1,16 @@
+\newcommand{\LessonBlock}[5]{\begin{#1}{#2}{#3}#4\end{#1}}
+\newcommand{\LessonReading}[1]{\par#1\par}
+% 第五个参数为讲者备注，阅读版不排。
+\title{\LessonTitle}
+\author{\LessonAuthor}
+\date{}
+\begin{document}
+\maketitle
+\ifdefined\chapter
+  \mainmatter
+  \part{专题}
+  \chapter{\LessonTitle}
+\fi
+\section{概念与例子}
+\input{../shared/lesson}
+\end{document}
