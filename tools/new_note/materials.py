@@ -19,7 +19,8 @@
     <缩写>_Content.md                        由 content_catalog.py 从台账生成，本模块只调用
 
 `record.md` 里能从仓库自身推出来的字段就填好：`TeX`、`印作`（文件名去编号、下划线换空格）、
-`来源PDF` 与 `章级来源`（读 `Source.md` 的「覆盖」条目）；页码类没有依据，写「待填写」。
+`来源PDF` 读 `Source.md` 的分册表或旧版「覆盖」条目，原书章与笔记章的映射只取显式记录；
+页码类没有依据，写「待填写」。
 """
 from __future__ import annotations
 
@@ -85,18 +86,62 @@ def _section_blocks(text):
     return blocks
 
 
-_COVER = re.compile(r"原C(\d+)\s*[；;]\s*笔记C(\d+)")
+_COVER = re.compile(r"原\s*C(\d+)\s*[；;]\s*笔记\s*C(\d+)")
+_CHAPTER_RANGE = re.compile(r"C?(\d{1,2})(?:\s*[-–—~～至]\s*C?(\d{1,2}))?", re.I)
+
+
+def _volume_language(path, default):
+    if re.search(r"(?:^|/)(?:原版法文|法文版)(?:/|$)", path):
+        return "法文"
+    if re.search(r"(?:^|/)(?:英译本|英文版)(?:/|$)", path):
+        return "英文"
+    return default if default in {"法文", "法语", "英文", "英语", "中文"} else ""
 
 
 def read_source_map(text):
     """读 `Source.md`，返回 {笔记章号: {"pdf": 册路径, "note": 章级来源, "lang": 语言}}。
 
-    依据是该文件既有的两样东西：每册一节，节内 `- PDF标识：00_Bourbaki/…` 给册路径，
-    `- 覆盖：` 下的条目 `E 原C01；笔记C01` 给「原书哪一章 → 笔记哪一章」。没有覆盖条目
-    （模板占位文件）时返回空表，调用方据此写「未检查」。
+    「分册」表给出章号范围对应的文件，覆盖重叠的章不猜选。旧版每册一节，
+    `- PDF标识：…` 与 `E 原C01；笔记C01` 明确指定原书章怎样映射到笔记章，优先采用。
     """
-    out = {}
-    for title, lines in _section_blocks(text):
+    out, ambiguous = {}, set()
+    blocks = _section_blocks(text)
+    default_lang = next((ln.strip().partition("：")[2].strip()
+                         for title, lines in blocks if title == "元信息" for ln in lines
+                         if ln.strip().startswith("- 语言：")), "")
+    for title, lines in blocks:
+        if title != "分册" and not title.startswith("来源政策"):
+            continue
+        in_volume_table = False
+        for line in lines:
+            if not line.strip().startswith("|"):
+                in_volume_table = False
+                continue
+            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+            if len(cells) != 4:
+                in_volume_table = False
+                continue
+            if cells[0] == "章" and cells[1].startswith("册") and cells[2:] == ["页数", "sha1"]:
+                in_volume_table = True
+                continue
+            if not in_volume_table:
+                continue
+            match = _CHAPTER_RANGE.fullmatch(cells[0])
+            path = cells[1].replace("\\", "/").removeprefix("00_Bourbaki/")
+            if not match or not path or not path.lower().endswith((".pdf", ".djvu", ".djv")):
+                continue
+            first = int(match[1])
+            last = int(match[2]) if match[2] else first
+            if not 1 <= first <= last:
+                continue
+            entry = {"pdf": path, "note": "", "lang": _volume_language(path, default_lang)}
+            for chapter in range(first, last + 1):
+                if chapter in out and out[chapter] != entry:
+                    ambiguous.add(chapter)
+                out[chapter] = entry
+    for chapter in ambiguous:
+        out.pop(chapter)
+    for title, lines in blocks:
         pdf, lang, items = "", "", []
         for ln in lines:
             s = ln.strip()
@@ -126,7 +171,7 @@ def record_text(ident, tex, title, src=None):
         "PDF 页序号": PENDING,
         "印刷页码": PENDING,
         "印作": title,
-        "原题": PENDING if "法文" in (src.get("lang") or "") else "",
+        "原题": PENDING if any(name in (src.get("lang") or "") for name in ("法文", "法语")) else "",
         "证明位置与待补事项": STATUS,
         "待核对问题": STATUS,
         "来源PDF": src.get("pdf") or STATUS,
@@ -185,8 +230,9 @@ def entries_from_outline(tree, levels, direct=()):
             "没有可登记的资料层")
 
     out, c_no, a_root = [], 0, 0
-    for node in tree:
+    for position, node in enumerate(tree, 1):
         name = node["name"]
+        chapter_dir = numbered_name(node, position)
         if is_appendix(name):
             a_root += 1
             a = a_root
@@ -196,7 +242,7 @@ def entries_from_outline(tree, levels, direct=()):
                         f"顶层附录 {name} 下面还有一层子目录；书级附录按 `Materials/A{a:02d}/N##` "
                         f"平铺，请把附录里的目直接写在大纲的下一层")
                 out.append(_entry(f"A{a:02d}", None, n, child,
-                                  (name, numbered_name(child, n))))
+                                  (chapter_dir, numbered_name(child, n))))
             continue
 
         c_no += 1
@@ -208,21 +254,21 @@ def entries_from_outline(tree, levels, direct=()):
                         f"第 {c} 章被标成章直挂目，但目 {child['name']} 下面还有一层；"
                         f"章直挂目时目下面不能再有子目录")
                 out.append(_entry(f"C{c:02d}", None, n, child,
-                                  (name, numbered_name(child, n))))
+                                  (chapter_dir, numbered_name(child, n))))
             continue
 
         s_no = a_in_c = 0
-        for sec in node["children"]:
+        for position, sec in enumerate(node["children"], 1):
             if is_appendix(sec["name"]):
                 a_in_c += 1
                 kind, s = "A", a_in_c
             else:
                 s_no += 1
                 kind, s = "S", s_no
-            sec_dir = numbered_name(sec, s)
+            sec_dir = numbered_name(sec, position)
             for n, item in enumerate(sec["children"], 1):
                 out.append(_entry(f"C{c:02d}", (kind, s), n, item,
-                                  (name, sec_dir, numbered_name(item, n))))
+                                  (chapter_dir, sec_dir, numbered_name(item, n))))
     return out
 
 
@@ -439,6 +485,21 @@ def self_test():
     smap = read_source_map(source)
     check("来源PDF 解析", smap.get(1, {}).get("pdf") == "00_Bourbaki/vol1.pdf")
     check("章级来源 解析", smap.get(2, {}).get("note") == "A 原C02；笔记C02")
+    table = (
+        "## 元信息\n\n- 语言：英文\n\n## 分册\n\n"
+        "| 章 | 册（相对 `00_Bourbaki/` 的路径） | 页数 | sha1 |\n"
+        "| --- | --- | --- | --- |\n"
+        "| C01–C03 | `原版法文/vol-f.pdf` | 100 | `a` |\n"
+        "| 3 | `00_Bourbaki/vol-e.pdf` | 150 | `b` |\n"
+        "| 4 | `00_Bourbaki/vol-e.pdf` | 150 | `b` |\n"
+        "| 5 | 待填写 | 待填写 | 待填写 |\n")
+    table_map = read_source_map(table)
+    check("分册范围", sorted(table_map) == [1, 2, 4])
+    check("册路径与语言", table_map.get(1) == {"pdf": "原版法文/vol-f.pdf", "note": "", "lang": "法文"})
+    check("表格式来源原题", "- 原题：待填写" in record_text("T", "index.tex", "测试", table_map.get(1)))
+    check("册相对路径与全书语言", table_map.get(4) == {"pdf": "vol-e.pdf", "note": "", "lang": "英文"})
+    check("原书章映射优先", read_source_map(table + "\n" + source).get(2) == smap[2])
+    check("分册占位无来源", read_source_map(table.split("| C01", 1)[0]) == {})
 
     with tempfile.TemporaryDirectory() as td:
         mat = Path(td) / "Materials"

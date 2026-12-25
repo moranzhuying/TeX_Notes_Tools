@@ -1,5 +1,5 @@
 ---
-name: Example_Note
+name: example-note
 template: Math-Note
 levels: chapter, section, subsection
 ---

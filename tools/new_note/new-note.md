@@ -1,12 +1,18 @@
 # new_note.py — 从模板新建笔记
 
-不带参数进入交互引导；也可指定笔记名、模板和 Markdown 大纲。程序复制模板骨架、生成 TeX 目录，初始化 Git 并安装提交前钩子，默认首次提交；只有显式 `--push` 才创建远程并推送。`--dry-run` 只预览，不写入文件。
+不带参数进入交互引导，也可指定笔记名、模板和 Markdown 大纲。程序复制模板骨架、生成 TeX 目录，初始化 Git 并安装提交前钩子，然后尝试首次提交。默认只建本地仓库。命令行加 `--push` 或在交互引导中确认推送，会创建公开的 GitHub 仓库并推送。`--dry-run` 只预览，不写入文件。
 
 ```bash
-python new_note.py MyNote --outline outline.md --abbreviation ABC
-python new_note.py MyNote --outline outline.md --abbreviation ABC --dry-run
-python new_note.py MyNote --outline outline.md --intro --summary
+python new_note.py my-note --outline outline.md --abbreviation ABC
+python new_note.py my-note --outline outline.md --abbreviation ABC --dry-run
+python new_note.py my-note --outline outline.md --abbreviation ABC --intro --summary
 ```
+
+## 模板兼容性检查
+
+新建书目录用小写英文、数字和单连字符。现有书名及章节结构保持原样。建书先核 Git 身份、钩子与目录生成工具，随后在同卷的 tmp/build 中生成，成功提交后才移到目标位置。中断时可根据输出查看生成现场或重试。公开发布还需检查文件列表并在终端输入完整账号与仓库名，取消后保留本地仓库。
+
+从工作区根目录运行 `python -X utf8 -B WorkingTools/tools/new_note/check_template.py`。该命令在 `tmp/build/` 分别建立带大纲和无大纲的测试书，检查仓库文档、资料绑定以及标题、版式和索引。每本测试书会在自己的临时本地仓库中完成一次初始化提交，不创建远程或推送。
 
 ## 参数
 
@@ -20,7 +26,7 @@ python new_note.py MyNote --outline outline.md --intro --summary
 | `--intro` / `--summary` | 生成骨架时一并建导引 / 小结，默认都不建 |
 | `--materials <笔记>` | 不建新笔记：给已有笔记补 `Materials/` 骨架（只补缺失） |
 | `--drafts` | 与 `--materials` 合用，连 `body.md` / `proof.md` 一起补 |
-| `--push` | 建 GitHub 远程并推送；不给只建本地仓库 |
+| `--push` | 创建公开的 GitHub 仓库并推送。事先核对所有拟公开文件的权限。不给只建本地仓库 |
 | `--dry-run` | 只预览将执行的动作，不写文件、不建仓库 |
 | `--self-test` | 跑资料骨架的自检（合成一本小书，验编号、字段、幂等） |
 
@@ -44,6 +50,10 @@ python new_note.py MyNote --outline outline.md --intro --summary
 
 模板含 `Source.md` 时启用资料骨架。缩写从 `--abbreviation`、大纲头部 `abbreviation:` 或交互输入获取，须由用户按所选版本核定；使用 ASCII 字母开头，可含数字、下划线与连字符。不从笔记名猜造书籍缩写，缺缩写在写入前停止。
 
+新书按自己的书名生成 `README.md`、`TOC.md` 和 `CHANGELOG.md`，沿用模板的 `GLOSSARY.md` 空表与 `Source.md` 来源骨架，并将资料标识写入 `Source.md`。从 `starter.tex` 建立主入口，保留编译配置、功能模块与提交和习题编排工具。模板的前言、例题、习题集、插图、测试、材料样例与变更历史留在模板仓库。
+
+按章大纲生成的书把章标题写在 `main.tex`。习题模式工具要求章标题由章入口持有，使用前按生成书稿的 `setup_mode.md` 核对并整理结构。
+
 编号与 md 的写法只认 `.workbuddy/refs/REF-content-materials.md`，实现在同目录的 `materials.py`。三种结构各有编号形态：
 
 | 书上结构 | 写法 | 资料编号 |
@@ -59,13 +69,13 @@ python new_note.py MyNote --outline outline.md --intro --summary
 
 - `Materials/C##/S##/N##/images/`：来源截图目录，建时放一个 `.gitkeep` 占位。
 - `body.md`、`proof.md`：正文草稿与证明稿的「首次完整输出 / 最终采用稿」两栏。
-- `record.md`：`TeX`、`印作`、`来源PDF`、`章级来源` 由工具从大纲与 `Source.md` 的「覆盖」条目算出；`PDF 页序号`、`印刷页码` 写 `待填写`；法文来源补 `原题：待填写`；证明与待核对写 `未检查`。字段与顺序照规范，缺依据的字段留空不删行。
-- `Materials/C##/S##/review.md`：每行一目，十个审核阶段默认「未检查」。
-- `<缩写>_Content.md`：**不在这里生成**，由 `.workbuddy/tools/book/content_catalog.py` 从台账算，本工具只调用它；找不到那个脚本时打印要跑的命令，不另写一份格式。
+- `record.md` 的 TeX 路径和标题来自大纲。分册表可提供来源路径，只有显式「覆盖」条目能提供原书章与笔记章的映射。页码待填，法文来源另留原题字段。
+- `Materials/C##/S##/review.md` 每行一目，审核状态默认「未检查」。
+- `<缩写>_Content.md` 由 `.workbuddy/tools/book/content_catalog.py` 生成。无大纲也会生成空目录清单。新建前检查空白入口、术语骨架和生成器，生成失败时保留已写文件并停止初始化 Git。
 
-只补缺失：已存在的 `record.md`、`review.md`、`body.md`、`proof.md` 一律不动，可以反复跑。习题不计入正文资料。新书不复制模板 Materials 或 BOOK_Content.md，按自身大纲重建，避免模板样例污染。含来源材料的项目须保持私有。
+已存在的 `record.md`、`review.md`、`body.md`、`proof.md` 一律保留。习题不计入正文资料。
 
-`Source.md` 是书名、语言、版次/年份、出版社、PDF 标识与缩写；`record.md` 的 `来源PDF` 与 `章级来源` 就是从它的「覆盖」条目读出来的，改版次或换分册后要同步改它再重跑。`Materials/` 下的 body、proof、record、review、images 与截图随私有仓库入库，克隆可恢复。
+更改底本、版本或分册时，更新 `Source.md` 并人工复核受影响的台账。`--materials` 不会覆盖既有记录。公开仓库前检查 `Materials/` 中截图、草稿和其他文件的公开权限。
 
 ## 给已有笔记补骨架
 
