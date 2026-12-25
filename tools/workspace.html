@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作区总览 · LaTeX</title>
+<style>
+:root{color-scheme:light dark;--paper:#f6f7f5;--panel:white;--ink:#142c34;--muted:#506772;--rule:#d5dfe1;--accent:#006957;--tint:#e3f2ec;--warn:#994310}
+@media(prefers-color-scheme:dark){:root{--paper:#112027;--panel:#1b2d34;--ink:#e1ecee;--muted:#b1c8ce;--rule:#375059;--accent:#86dbc1;--tint:#22463e;--warn:#ffbf8a}}
+*{box-sizing:border-box}body{margin:0 auto;padding:28px clamp(14px,4vw,60px) 60px;max-width:1400px;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,form,.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}h1{margin:0;font-size:26px}h2{font-size:19px;margin:0 0 12px}p{margin:6px 0 14px;color:var(--muted)}
+button,input,select{background:var(--panel);color:inherit;font:inherit;border:1px solid var(--rule);border-radius:7px;padding:7px 13px;max-width:100%}button,select,summary{cursor:pointer}button:hover,button[aria-pressed=true],button.primary{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+nav{margin:18px 0}article{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:20px;overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}td,th{padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}th{color:var(--muted);white-space:nowrap}td:first-child{font-weight:600}tr:last-child td{border-bottom:0}
+code,small{color:var(--muted);overflow-wrap:anywhere}small{display:block;font-weight:400}.warn{color:var(--warn)}.good{color:var(--accent)}input{flex:1;min-width:150px}
+.result{padding:13px 0;border-top:1px solid var(--rule);overflow-wrap:anywhere}.result button{float:right;margin-left:10px;font-size:13px}summary{color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere}#totals{font-variant-numeric:tabular-nums}
+</style>
+<header><div><h1>工作区总览</h1><span id="totals" role="status">正在检查本地项目…</span></div><button id="refresh">重新读取</button></header>
+<nav aria-label="工作区视图"><button data-tab="projects" aria-pressed="true">项目与仓库</button><button data-tab="styles">共享样式</button><button data-tab="lookup">跨书检索</button></nav>
+<article id="projects">
+<div class="bar"><select id="group" aria-label="项目组"><option value="">全部项目</option></select><label><input style="min-width:0" id="dirty" type="checkbox"> 只看改动或异常</label></div>
+<p>分支差异来自本地上游记录。刷新只读磁盘，不连接远程。普通文件夹只登记位置。</p>
+<table><thead><tr><th>项目</th><th>分组</th><th>工作树</th><th>分支 / 上游</th><th>同步状态</th></tr></thead><tbody id="rows"></tbody></table>
+</article>
+<article id="styles" hidden><h2>共享导言区</h2><p id="baseline"></p><div id="changes"></div></article>
+<article id="lookup" hidden><h2>定位原书、术语和正文</h2>
+<form id="filter"><select id="kind" aria-label="检索范围"><option value="terms">术语表</option><option value="symbols">宏与符号</option><option value="definition">定义与公理</option><option value="theorem">定理、命题与引理</option><option value="proof">证明</option><option value="source">来源台账与正文</option></select>
+<select id="book" aria-label="书"><option value="">所有笔记</option></select><input id="query" maxlength="200" placeholder="多个关键词用空格分开" aria-label="关键词"><button class="primary">搜索</button></form>
+<p>定义、定理与证明按环境起始行及随后最多五行查找。原书使用本地来源记录和目录定位。点击复制即可取得工作区相对路径与行号。</p>
+<p id="summary" role="status"></p><div id="matches"></div>
+</article>
+<script>
+const $=id=>document.getElementById(id), node=(tag,t,cls='')=>{const n=document.createElement(tag);n.textContent=t;n.className=cls;return n};
+let data,version=0;
+const states={clean:'干净',dirty:'已修改',unreadable:'不可读','not-repository':'文件夹','in-sync':'一致','no-upstream':'无上游',unknown:'未知',ahead:'领先',behind:'落后',diverged:'分叉'};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('article').forEach(a=>a.hidden=a.id!==b.dataset.tab);
+ document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+});
+function draw(){
+ if(!data)return;
+ $('rows').replaceChildren();
+ for(const p of data.projects){
+   if($('group').value && $('group').value!==p.group) continue;
+   if($('dirty').checked && !p.dirty && !p.behind && !p.ahead && p.status!=='unreadable' && !['no-upstream','unknown'].includes(p.sync_status))continue;
+   const tr=document.createElement('tr'), title=node('td',p.name), branch=node('td',p.branch||'—');
+   title.append(node('small',p.path));if(p.upstream)branch.append(node('small',p.upstream));
+   tr.append(title,node('td',p.group),node('td',(states[p.status]||p.status)+(p.changed_count?' · '+p.changed_count:''),p.status==='dirty'||p.status==='unreadable'?'warn':''),branch,
+    node('td',(states[p.sync_status]||'—')+(p.ahead?' ↑'+p.ahead:'')+(p.behind?' ↓'+p.behind:''),p.behind?'warn':''));
+   $('rows').append(tr);
+ }
+ if(!$('rows').children.length)$('rows').append(node('tr','当前筛选没有结果'));
+}
+function options(id,values){
+ const sel=$(id),old=sel.value;sel.length=1;
+ for(const v of values)sel.add(new Option(v,v));
+ if(values.includes(old))sel.value=old;
+}
+async function refresh(){
+ $('refresh').disabled=true;
+ try{
+ const r=await fetch('/workspace.json',{cache:'no-store'});if(!r.ok)throw Error('无法读取项目清单');
+ data=await r.json();
+ $('totals').textContent=data.projects.length+' 个项目与目录 · '+data.books.length+' 本登记笔记 · '+data.projects.filter(x=>x.dirty).length+' 个仓库有改动'+(data.missing.length?' · 未找到 '+data.missing.join('、'):'');
+ options('group',[...new Set(data.projects.map(p=>p.group))]);options('book',data.books);draw();
+ const s=data.styles;
+ $('baseline').textContent=s.error||('比对基准 '+s.source+' · '+s.files+' 个组件。仅检查已登记同源组。');
+ $('changes').replaceChildren();
+ for(const [name,info] of Object.entries(s.targets)){
+   const n=node('div','', 'result');
+   if(info.error)n.append(node('span',name+' · '+info.error,'warn'));
+   else if(!info.changes.length)n.append(node('span',name+' · 一致','good'));
+   else{const d=node('details','');d.append(node('summary',name+' · '+info.changes.length+' 项差异'),node('pre',info.changes.map(x=>x.change+'  '+x.file).join('\n')));n.append(d)}
+   $('changes').append(n);
+ }
+ }catch(e){$('totals').textContent=e.message+' · 旧结果未更新'}finally{$('refresh').disabled=false}
+}
+$('filter').onsubmit=async e=>{
+ e.preventDefault();const v=++version;
+ const params=new URLSearchParams({q:$('query').value,kind:$('kind').value,book:$('book').value});
+ $('matches').replaceChildren();$('summary').textContent='正在读取本地文件…';
+ try{
+ const r=await fetch('/workspace.json?'+params,{cache:'no-store'});const x=await r.json();
+ if(v!==version)return;
+ if(!r.ok||x.error)throw Error(x.error||'检索失败');
+ $('summary').textContent='共 '+x.total+' 处，显示 '+x.results.length+' 处 · '+x.scanned+' 个文件 · '+x.seconds+' 秒 · 跳过 '+x.errors.length+' 个文件。选定一本书可查看更多结果。';
+ for(const hit of x.results){
+   const box=node('div','','result'),path=hit.path+':'+hit.line,copy=node('button','复制位置');
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(path);copy.textContent='已复制'}catch{copy.textContent='请手动选择路径'}};
+   box.append(copy,node('small',path),node('div',hit.text));$('matches').append(box);
+ }
+ if(x.errors.length)$('matches').append(node('pre',x.errors.join('\n'),'warn'));
+ }catch(ex){if(v===version)$('summary').textContent=ex.message}
+};
+$('group').onchange=draw;$('dirty').onchange=draw;$('refresh').onclick=refresh;refresh();
+</script></html>
