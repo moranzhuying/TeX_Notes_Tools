@@ -154,9 +154,19 @@ def main():
                     assert edge.is_file(), '未找到本机已安装Edge'
                     with socket.socket() as sock:
                         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
-                    process = subprocess.Popen([str(edge), '--user-data-dir=' + str(base / 'edge-profile'),
+                    profile = base / 'edge-profile'
+                    (profile / 'Default').mkdir(parents=True, exist_ok=True)
+                    (profile / 'Default' / 'Preferences').write_text(json.dumps({
+                        'user_experience_metrics': {'personalization_data_consent_enabled': True},
+                        'signin': {'allowed': False},
+                        'sync': {'requested': False},
+                    }), encoding='utf-8')
+                    (profile / 'First Run').write_bytes(b'')
+                    process = subprocess.Popen([str(edge), '--user-data-dir=' + str(profile),
                                                 '--remote-debugging-port=' + str(port), '--no-first-run',
-                                                '--no-default-browser-check', '--window-size=1300,1000', 'about:blank'])
+                                                '--no-default-browser-check', '--window-size=1300,1000',
+                                                '--disable-features=msEdgeFirstRunExperience',
+                                                '--disable-sync', 'about:blank'])
                     deadline = time.monotonic() + 15
                     while True:
                         try:
