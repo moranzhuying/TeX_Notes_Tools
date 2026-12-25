@@ -4,7 +4,7 @@
 manager.py — 笔记工作区管理面板
 
 用于在新环境中准备 Git 环境、配置远程账户，并统一管理笔记根目录下
-各子文件夹的仓库（查看状态、批量提交推送、为新建文件夹创建仓库）。
+各子文件夹的仓库（查看状态、独立批量提交或推送、本地初始化）。
 
 用法：
     python manager.py          # 进入交互式面板
@@ -16,7 +16,6 @@ import argparse
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
@@ -26,7 +25,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CONF_NAME = "manager.conf"
 
 # 批量提交时「回车」采用的默认提交说明，与 commit.py 的取值保持一致
-DEFAULT_MSG = "更新笔记"
+DEFAULT_MSG = "chore(content): 更新笔记"
 
 # 本脚本在 <WorkingTools>/manager/ 下，向上两级即工作区根
 TOOL_DIR = Path(__file__).resolve().parent        # <程序目录>/tools/manager/
@@ -34,6 +33,7 @@ TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app_paths  # noqa: E402
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
+from repository_status import describe, has_git_entry, repository_candidates  # noqa: E402
 
 WORKSPACE = _workspace()                         # 工作区根
 
@@ -46,8 +46,8 @@ PANEL = """==============================================================
 --------------------------------------------------------------
   1. 设置笔记根目录（扫描子文件夹，识别仓库）
   2. 显示各仓库状态（远程 / 分支 / 改动数 / 领先落后）
-  3. 批量提交并推送（对所有有改动的仓库）
-  4. 为未入版本控制的文件夹创建仓库并首次推送
+  3. 批量本地提交或推送（预览所选仓库后确认）
+  4. 初始化所选目录的本地仓库
   0. 退出
 --------------------------------------------------------------
   可多选，用英文逗号分隔（如 1,3）
@@ -140,59 +140,6 @@ def clear():
         print("\n" * 40)
 
 
-def push_with_fallback(d, name):
-    """推送，失败时自动重试并尝试备选通道。返回 (是否成功, 说明)。"""
-    delays = [3, 6]
-    for i, delay in enumerate([0] + delays):
-        if delay:
-            print(f"    …等待 {delay} 秒后重试（第 {i} 次）")
-            time.sleep(delay)
-        ok, _, err = git(["push"], cwd=d)
-        if ok:
-            return True, "已推送" if i == 0 else f"已推送（第 {i + 1} 次尝试成功）"
-        last = err or "未知原因"
-
-    # 备选通道：SSH 换端口（443 不通时试 22，反之亦然）
-    # 远程地址形如 git@github.com:... 或 ssh://...，前者不含 "ssh" 字样，
-    # 故需同时识别 git@ 前缀（与 commit.py 保持一致）。
-    url = (git(["remote", "get-url", "origin"], cwd=d)[1] or "").lower()
-    if url.startswith("git@") or url.startswith("ssh"):
-        print("    …尝试备选通道：改用 22 端口")
-        env_old = os.environ.get("GIT_SSH_COMMAND")
-        os.environ["GIT_SSH_COMMAND"] = "ssh -p 22 -o StrictHostKeyChecking=accept-new"
-        try:
-            ok, _, err = git(["push"], cwd=d)
-        finally:
-            if env_old is None:
-                os.environ.pop("GIT_SSH_COMMAND", None)
-            else:
-                os.environ["GIT_SSH_COMMAND"] = env_old
-        if ok:
-            print("    ✓ 已通过 22 端口推送。若长期有效，可把 ~/.ssh/config 里的 Port 改为 22")
-            return True, "已推送（22 端口）"
-        last = err or last
-
-    return False, diagnose(last)
-
-
-def diagnose(err):
-    """把 git 的报错归类成可读的提示。"""
-    low = (err or "").lower()
-    if "permission denied" in low or "publickey" in low:
-        return "认证失败 —— SSH 密钥未被 GitHub 接受。请用总面板的「设置 git 基本信息」检查密钥与连通性。"
-    if "could not resolve" in low or "name or service not known" in low:
-        return "域名解析失败 —— 检查网络与 DNS 设置。"
-    if "timed out" in low or "timeout" in low or "connection refused" in low:
-        return "连接超时或被拒 —— 检查网络；若使用代理，请确认 git 的 http.proxy 设置。"
-    if "no configured push destination" in low or "no remote" in low:
-        return "未配置远程仓库 —— 请先执行 git remote add origin <仓库地址>。"
-    if "repository not found" in low or "does not exist" in low:
-        return "仓库不存在或无权限 —— 检查仓库名与账户，确认远程仓库已创建。"
-    if "non-fast-forward" in low or "rejected" in low:
-        return "远程有新提交，本地落后 —— 先执行 git pull --rebase 再推送。"
-    return f"推送失败：{err.splitlines()[0][:120] if err else '未知原因'}"
-
-
 def pause():
     print()
     try:
@@ -239,7 +186,7 @@ def subdirs(root):
 
 
 def repos(root):
-    return [d for d in subdirs(root) if (d / ".git").is_dir()]
+    return repository_candidates(Path(root)) if root else []
 
 
 def zone_repos(zpath):
@@ -248,11 +195,7 @@ def zone_repos(zpath):
     除了「其下有 .git 的子目录」，还要看**该目录自身**是不是仓库 ——
     工具区（WorkingTools/）本身就是仓库，没有夹一层子目录。
     """
-    out = []
-    if (zpath / ".git").is_dir():
-        out.append(zpath)
-    out += [d for d in subdirs(zpath) if (d / ".git").is_dir()]
-    return out
+    return repository_candidates(zpath, include_self=True)
 
 
 def zones(cfg):
@@ -264,22 +207,25 @@ def zones(cfg):
     """
     out = []
     notes = cfg.get("root", "")
-    notes_p = Path(notes) if notes else None
-    if notes_p and notes_p.is_dir():
+    notes_p = Path(notes) if notes else WORKSPACE / "Learning/LaTeXNotes"
+    if notes_p.is_dir():
         out.append(("笔记区", notes_p))
+    templates = WORKSPACE / "Learning/LaTeXTemplate"
+    if templates.is_dir():
+        out.append(("模板区", templates))
 
     if not WORKSPACE.is_dir():
         return out
     for e in sorted(WORKSPACE.iterdir()):
         if not e.is_dir() or e.name.startswith(".") or e.name.startswith("_"):
             continue
-        if notes_p and e == notes_p:
+        if e == notes_p or e == templates:
             continue
-        if e == app_paths.APP_DIR:
+        if e == app_paths.APP_DIR or e == WORKSPACE / "WorkingTools":
             out.append(("工具区", e))
             continue
         try:
-            has_repo = any(sub.is_dir() and (sub / ".git").is_dir() for sub in e.iterdir())
+            has_repo = any(sub.is_dir() and has_git_entry(sub) for sub in e.iterdir())
         except OSError:
             has_repo = False
         if has_repo:
@@ -331,46 +277,54 @@ def show_status(cfg):
     zs = zones(cfg)
     if not zs:
         print("  ✗ 没有找到任何区域（请先用选项 1 设置笔记根目录）。")
-        return
+        return 1
 
-    total = 0
+    total = failures = 0
     for zname, zpath in zs:
         rs = zone_repos(zpath)
         print(f"  【{zname}】{zpath}")
         if not rs:
             print("    （没有 git 仓库）\n")
             continue
-        print(f"    {'文件夹':<34} {'分支':<8} {'改动':>4} {'领先/落后':>10}  远程")
+        print(f"    {'文件夹':<34} {'分支':<8} {'改动':>4} {'领先/落后':>10}  上游（本地跟踪引用）")
         print("    " + "-" * 84)
         for d in rs:
-            _, br, _ = git(["branch", "--show-current"], cwd=d)
-            _, st, _ = git(["status", "--porcelain"], cwd=d)
-            _, rem, _ = git(["remote", "get-url", "origin"], cwd=d)
-            ahead = behind = "?"   # ? = 无法比较（无上游/未 fetch/detached），不能当作已同步
-            if rem:
-                ok, out, _ = git(["rev-list", "--left-right", "--count",
-                                  f"origin/{br or 'master'}...HEAD"], cwd=d)
-                if ok and out:
-                    parts = out.split()
-                    if len(parts) == 2:
-                        behind, ahead = parts[0], parts[1]
-            repo = rem.rstrip("/").split("/")[-1].replace(".git", "") if rem else "✗ 无远程"
-            n = len(st.splitlines()) if st else 0
-            mark = "✓" if (rem and n == 0 and ahead == "0") else ("!" if n else "")
-            track = f"{ahead}/{behind}" if ahead != "?" else "—"
-            print(f"    {d.name:<34} {br or '-':<8} {n:>4} {track:>9}  {repo} {mark}")
+            snapshot = describe(d)
+            if snapshot["status"] in {"unreadable", "not-repository"}:
+                failures += 1
+            branch = snapshot["branch"] or "—"
+            dirty = snapshot["changed_count"] if snapshot["dirty"] is not None else "?"
+            ahead, behind = snapshot["ahead"], snapshot["behind"]
+            tracking = f"{ahead}/{behind}" if ahead is not None else "—"
+            upstream = snapshot["upstream"] or ("无上游" if snapshot["sync_status"] == "no-upstream" else "—")
+            mark = "✓" if snapshot["status"] == "clean" and snapshot["sync_status"] == "in-sync" else ""
+            explanation = snapshot["diagnostic"] or mark
+            print(f"    {d.name:<34} {branch:<8} {dirty:>4} {tracking:>9}  {upstream} {explanation}")
         total += len(rs)
         print()
 
     print(f"  合计 {total} 个仓库")
-def pick_repos(cfg, skip_clean=False):
+    return int(bool(failures) or not total)
+def selected_indices(selection, total):
+    parts = selection.strip().lower().replace("，", ",")
+    if parts in {"", "0"}:
+        return []
+    if parts in {"all", "a"}:
+        return list(range(total))
+    values = [part.strip() for part in parts.split(",")]
+    if any(not part.isascii() or not part.isdecimal() or not 1 <= int(part) <= total
+           for part in values):
+        raise ValueError("编号必须位于列表内，请使用逗号分隔。")
+    return list(dict.fromkeys(int(part) - 1 for part in values))
+
+
+def pick_repos(cfg, selection=None):
     """让用户选择要操作的仓库（跨所有区域）；返回选中的目录列表。"""
     items = []
     for zname, zpath in zones(cfg):
         for d in zone_repos(zpath):
-            if skip_clean and not git(["status", "--porcelain"], cwd=d)[1]:
-                continue
-            items.append((zname, d))
+            if all(candidate.resolve() != d.resolve() for _, candidate in items):
+                items.append((zname, d))
 
     if not items:
         print("  没有符合条件的仓库。")
@@ -382,39 +336,18 @@ def pick_repos(cfg, skip_clean=False):
         if zname != cur:
             print(f"    [{zname}]")
             cur = zname
-        n = len(git(["status", "--porcelain"], cwd=d)[1].splitlines())
+        items_count = describe(d)["changed_count"]
+        n = items_count if items_count is not None else "?"
         print(f"    {i:>2}. {d.name:<38} {n} 项改动")
 
-    print("\n  输入编号（英文逗号分隔，回车＝全选，0＝取消）：")
-    sel = input("  > ").strip()
-    if sel == "0":
-        return []
-    if not sel:
-        return [d for _, d in items]
-    out = []
-    for s in sel.replace("，", ",").split(","):
-        s = s.strip()
-        if s.isdigit() and 1 <= int(s) <= len(items):
-            out.append(items[int(s) - 1][1])
-    return out
+    if selection is None:
+        selection = input("\n  输入编号（逗号分隔，all 全选，回车取消）：").strip()
+    return [items[index][1] for index in selected_indices(selection, len(items))]
 
 
-def has_unpushed(d):
-    """仓库是否有未推送的提交（无法判断时按有处理）。"""
-    ok, out, _ = git(["status", "-sb"], cwd=d)
-    if not ok:
-        return True
-    first = out.splitlines()[0] if out else ""
-    return "ahead" in first
-
-
-def commit_push_all(cfg, msg=None, only_push=None):
-    """批量提交并推送。
-
-    msg / only_push 为 None 时走交互提问；给了值直接用，
-    供图形面板调用（面板里没有标准输入可提问）。
-    """
-    print("【三】批量提交并推送\n")
+def commit_push_all(cfg, msg=None, only_push=None, selection=None, execute=None):
+    """预览或执行批量本地提交、批量推送。"""
+    print("【三】批量提交或推送\n")
 
     if msg is None:
         msg = input(f"  统一提交说明（回车＝「{DEFAULT_MSG}」）：").strip() or DEFAULT_MSG
@@ -425,154 +358,92 @@ def commit_push_all(cfg, msg=None, only_push=None):
     else:
         only_push = bool(only_push)
 
-    # 「只推送」要包含工作区干净但有未推送提交的仓库，
-    # 否则推送失败后按提示重跑时，这些仓库会被 skip_clean 过滤掉
-    targets = pick_repos(cfg, skip_clean=not only_push)
+    try:
+        targets = pick_repos(cfg, selection)
+    except ValueError as error:
+        print(f"  ✗ {error}")
+        return 1
     if not targets:
-        return
-    print(f"\n  将对 {len(targets)} 个仓库执行："
-          f"{'push' if only_push else 'add → commit → push'}")
-
-    print()
-    done, pushed, failed = 0, 0, []
+        return 0
+    script = Path(__file__).resolve().parent.parent / "commit" / "commit.py"
+    commands = []
     for d in targets:
-        if only_push and not has_unpushed(d):
-            continue
-        print(f"  ▶ {d.name}")
-        if not only_push:
-            ok, _, err = git(["add", "-A"], cwd=d)
-            if not ok:
-                print(f"    ✗ 暂存失败：{err[:120]}")
-                failed.append((d.name, "暂存失败"))
-                continue
-            ok, _, err = git(["commit", "-m", msg], cwd=d)
-            if not ok:
-                print(f"    ✗ 提交失败：{err[:120]}")
-                failed.append((d.name, "提交失败"))
-                continue
-            done += 1
-            print("    ✓ 已提交")
-        ok, info = push_with_fallback(d, d.name)
-        if ok:
-            pushed += 1
-            print(f"    ✓ {info}")
-        else:
-            print(f"    ⚠ {info}")
-            failed.append((d.name, info))
+        args = [sys.executable, "-X", "utf8", str(script), "--repo", str(d)]
+        args.extend(["--push-only"] if only_push else ["--local", msg])
+        print(f"  ▶ {d.resolve()}", flush=True)
+        if subprocess.run([*args, "--dry-run"], stdin=subprocess.DEVNULL).returncode:
+            print("  ✗ 预览失败，未执行本批操作。")
+            return 1
+        commands.append(args)
 
-    print(f"\n  汇总：提交 {done} 个，推送成功 {pushed} 个")
+    if execute is None:
+        execute = input("\n  执行以上范围？[y/N] ").strip().lower() in {"y", "yes"}
+    if not execute:
+        print("  预览完成。")
+        return 0
+    failed = []
+    for d, args in zip(targets, commands):
+        if subprocess.run([*args, "-y"], stdin=subprocess.DEVNULL).returncode:
+            failed.append(d.name)
+            break
     if failed:
-        print("  未完成：")
-        for name, why in failed:
-            print(f"    {name}：{why}")
-        print("  推送失败的仓库，本地提交已成功，网络恢复后重跑本选项即可。")
+        print(f"  批处理在 {failed[0]} 处停止。请核对该项及已处理仓库的结果。")
+        return 1
+    return 0
 
 
 def create_repo(cfg, selection=None, account=None):
-    """为未入版本控制的文件夹创建仓库。
-
-    selection（编号）/ account 为 None 时走交互提问；给了值直接用，
-    供图形面板调用。
-    """
-    print("【四】为未入版本控制的文件夹创建仓库\n")
+    """初始化明确选择的本地仓库。旧 account 参数不影响初始化。"""
+    print("【四】初始化本地仓库\n")
     root = cfg.get("root")
     if not root or not Path(root).is_dir():
-        print("  ✗ 尚未设置有效的笔记根目录（请先用选项 1）。")
-        return
-    skip = set(cfg.get("ignore", "").replace("，", ",").split(","))
-    skip.discard("")
-    todo = [d for d in subdirs(root)
-            if not (d / ".git").is_dir()
-            and d.name not in skip
-            and "rchieved" not in d.name]
-    if not todo:
-        print("  没有需要创建仓库的子文件夹。")
-        return
-
-    print("  未入版本控制的文件夹：")
-    for i, d in enumerate(todo, 1):
-        print(f"    {i:>2}. {d.name}")
-    print("\n  输入编号（英文逗号分隔，回车＝全选，0＝取消）：")
+        print("  ✗ 尚未设置有效的笔记根目录。")
+        return 1
+    root_path = Path(root).resolve()
+    skip = {name.strip() for name in cfg.get("ignore", "").replace("，", ",").split(",")}
+    candidates = [d for d in subdirs(root_path)
+                  if d.resolve() == d and not d.is_symlink()
+                  and not has_git_entry(d) and d.name not in skip and "rchieved" not in d.name]
+    if not candidates:
+        print("  没有需要初始化的子目录。")
+        return 0
+    for index, d in enumerate(candidates, 1):
+        print(f"    {index:>2}. {d.name}")
     if selection is None:
-        sel = input("  > ").strip()
-    else:
-        sel = str(selection).strip()
-    if sel == "0":
-        return
-    if not sel:
-        idxs = list(range(1, len(todo) + 1))
-    else:
-        idxs = [int(s) for s in sel.replace("，", ",").split(",") if s.strip().isdigit()]
-    targets = [todo[i - 1] for i in idxs if 1 <= i <= len(todo)]
-
-    acct = (cfg.get("account") or (str(account).strip() if account else "")
-            or input("  GitHub 账户名：").strip())
-    if not acct:
-        print("  ✗ 需要账户名才能创建远程仓库。")
-        return
-
-    # 检测 gh 是否可用
-    ok, out, _ = run(["gh", "--version"])
-    gh_ok = ok
-    if gh_ok:
-        ok2, out2, _ = run(["gh", "auth", "status"], timeout=30)
-        gh_ok = ok2
-    print(f"\n  gh 命令行：{'✓ 可用，将自动创建远程仓库' if gh_ok else '✗ 不可用，将只做本地准备'}")
-
-    if not gh_ok:
-        print("  （如需自动创建，请先安装并登录 gh；否则按下面的提示在网页上建仓库）")
-
-    print()
+        selection = input("  输入编号（逗号分隔，all 全选，回车取消）：").strip()
+    try:
+        targets = [candidates[index] for index in selected_indices(selection, len(candidates))]
+    except ValueError as error:
+        print(f"  ✗ {error}")
+        return 1
+    failures = 0
     for d in targets:
-        print(f"  ▶ {d.name}")
-        for name, content in ((".gitignore", GITIGNORE), (".gitattributes", GITATTRIBUTES)):
-            p = d / name
-            if not p.is_file():
-                with open(p, "w", encoding="utf-8", newline="") as f:
-                    f.write(content)
-                print(f"    已创建 {name}")
-
+        print(f"  ▶ {d}")
+        if d.resolve() != d or d.is_symlink() or has_git_entry(d):
+            print("    ✗ 目录状态已变化，请重新选择。")
+            failures += 1
+            continue
+        if git(["rev-parse", "--is-inside-work-tree"], cwd=d)[0]:
+            print("    ✗ 目录已属于 Git 工作树。")
+            failures += 1
+            continue
         ok, _, err = git(["init", "-b", "master"], cwd=d)
         if not ok:
-            ok, _, err = git(["init"], cwd=d)
-        if not ok:
             print(f"    ✗ git init 失败：{err[:120]}")
+            failures += 1
             continue
-        ok, _, err = git(["add", "-A"], cwd=d)
-        if not ok:
-            # add 失败（如 Windows 长路径 Filename too long）时不能继续提交，
-            # 否则会漏文件甚至因「nothing to commit」而误报成功。
-            print(f"    ✗ 暂存失败：{err.splitlines()[0][:120] if err else '未知'}")
-            continue
-        has_commit = True
-        ok, _, err = git(["commit", "-m", "初始提交：LaTeX 笔记源码"], cwd=d)
-        if ok:
-            print("    ✓ 已建立本地仓库并首次提交")
-        elif "nothing to commit" in (err + "").lower():
-            has_commit = False
-            print("    · 无可提交内容（可能全被 .gitignore 忽略），跳过首次提交")
-        else:
-            print(f"    ⚠ 首次提交未完成：{err.splitlines()[0][:100] if err else '未知'}")
-
-        if gh_ok:
-            if not has_commit:
-                print("    · 无提交内容，跳过 GitHub 建仓")
-                continue
-            ok, out, err = run(["gh", "repo", "create", d.name, "--public",
-                                "--source", ".", "--remote", "origin", "--push"],
-                               cwd=d, timeout=180)
-            if ok:
-                print(f"    ✓ 已在 GitHub 创建 {acct}/{d.name} 并推送")
-            else:
-                print(f"    ⚠ 自动创建失败：{(err or out).splitlines()[0][:100] if (err or out) else '未知'}")
-                print(f"      可在 {d} 下手动执行：")
-                print(f"        git remote add origin git@github.com:{acct}/{d.name}.git")
-                print("        git push -u origin master")
-        else:
-            print("    下一步（在 GitHub 网页新建同名空仓库后执行）：")
-            print(f"        cd \"{d}\"")
-            print(f"        git remote add origin git@github.com:{acct}/{d.name}.git")
-            print("        git push -u origin master")
+        for name, content in ((".gitignore", GITIGNORE), (".gitattributes", GITATTRIBUTES)):
+            try:
+                with (d / name).open("x", encoding="utf-8", newline="") as stream:
+                    stream.write(content)
+                print(f"    已创建 {name}")
+            except FileExistsError:
+                print(f"    保留现有 {name}")
+            except OSError as error:
+                print(f"    ✗ 建仓后无法写入 {name}：{error}")
+                failures += 1
+        print("    已初始化本地仓库。首次提交和设置远程为独立操作。")
+    return int(bool(failures))
 
 
 # ---------------------------------------------------------------- 主循环
@@ -585,11 +456,12 @@ def parse_cli(argv):
     """
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("--status", action="store_true", help="显示各仓库状态")
-    ap.add_argument("--commit-all", action="store_true", help="批量提交并推送")
+    ap.add_argument("--commit-all", action="store_true", help="批量本地提交，使用 --push-only 独立推送")
     ap.add_argument("--push-only", action="store_true", help="只推送、不提交")
     ap.add_argument("--msg", help="统一提交说明")
     ap.add_argument("--create-repo", action="store_true", help="为未入库的文件夹建仓库")
-    ap.add_argument("--selection", help="要建仓库的编号（逗号分隔）；留空＝全选")
+    ap.add_argument("--selection", help="仓库编号（逗号分隔）或 all；留空取消")
+    ap.add_argument("--yes", action="store_true", help="执行所选批处理，默认仅预览")
     ap.add_argument("--set-root", help="设置笔记根目录")
     ap.add_argument("--account", help="远程账户名")
     known, _unknown = ap.parse_known_args(argv)
@@ -611,15 +483,13 @@ def main():
     # 非交互子命令：图形面板直接调，不再进交互面板
     cli = parse_cli(sys.argv[1:])
     if cli.status:
-        show_status(cfg)
-        return 0
+        return show_status(cfg)
     if cli.commit_all:
-        commit_push_all(cfg, msg=cli.msg,
-                        only_push=True if cli.push_only else None)
-        return 0
+        return commit_push_all(cfg, msg=cli.msg or DEFAULT_MSG,
+                               only_push=cli.push_only, selection=cli.selection or "",
+                               execute=cli.yes)
     if cli.create_repo:
-        create_repo(cfg, selection=cli.selection, account=cli.account)
-        return 0
+        return create_repo(cfg, selection=cli.selection or "", account=cli.account)
     if cli.set_root:
         set_root(cfg, new_root=cli.set_root, account=cli.account)
         return 0

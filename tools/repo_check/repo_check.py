@@ -18,19 +18,15 @@ repo_check.py — 仓库体检
     python repo_check.py --area notes # 只查笔记区：notes / template / tools / all
 """
 import re
-import subprocess
 import sys
 from pathlib import Path
-
-#: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
 
 TOOL_DIR = Path(__file__).resolve().parent        # <程序目录>/tools/repo_check/
 TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app_paths  # noqa: E402
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
+from repository_status import describe, git_read, repository_candidates  # noqa: E402
 
 WORKSPACE = _workspace()                         # 工作区根
 MANAGER_CONF = app_paths.conf_file("manager", "manager.conf")
@@ -44,17 +40,6 @@ AUX_PAT = (r".*\.(aux|log|out|toc|lof|lot|fls|fdb_latexmk|synctex|synctex\.gz|xd
            r"|.*\.synctex\([a-z]+\)$")
 # 不该进版本控制的本机 / 运行档案
 LOCAL_PAT = r".*(\.conf$|\.cwl_source$|\.sensitive-words\.txt$|_extract\.json$|notes_tree\.json$|progress_marks\.json$|__pycache__)"
-
-
-def sh(args, cwd=None):
-    try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace",
-                           creationflags=NO_WINDOW)
-        return r.returncode == 0, (r.stdout or "").strip()
-    except FileNotFoundError:
-        # 与 manager.run() / git_setup 一致：命令缺失时给中文提示，不抛栈
-        return False, f"未找到命令：{args[0]}"
 
 
 def read_conf(path):
@@ -75,41 +60,35 @@ def all_repos(area):
     tag = (lambda name: name) if area == "all" else (lambda name: "")
     if area in ("all", "notes"):
         notes = cfg.get("root", "")
-        if notes and Path(notes).is_dir():
-            root = Path(notes)
-            repos += [(tag("笔记区"), d)
-                      for d in sorted(root.iterdir())
-                      if d.is_dir() and (d / ".git").is_dir()]
+        root = Path(notes) if notes else WORKSPACE / AREAS["notes"]
+        repos += [(tag("笔记区"), d) for d in repository_candidates(root)]
     if area in ("all", "template", "tools"):
         for key in ("template", "tools"):
             if area != "all" and area != key:
                 continue
             base = WORKSPACE / AREAS[key]
-            if not base.is_dir():
-                continue
-            if key == "tools" and (base / ".git").is_dir():
-                repos.append((tag("工具区"), base))
-                continue
             label = tag("模板区" if key == "template" else "工具区")
-            repos += [(label, d) for d in sorted(base.iterdir())
-                      if d.is_dir() and (d / ".git").is_dir()]
+            repos += [(label, d) for d in repository_candidates(base, include_self=key == "tools")]
     return repos
 
 
 def check_repo(d):
     """返回 (问题列表, 提示列表)。"""
     issues, notes = [], []
+    snapshot = describe(d)
+    if snapshot["dirty"] is None:
+        return [f"无法读取仓库状态（{snapshot['diagnostic']}）"], notes
 
     for f in (".gitignore", ".gitattributes"):
         if not (d / f).is_file():
             issues.append(f"缺少 {f}")
 
-    ok, tracked = sh(["git", "-c", "core.quotepath=false", "ls-files"], cwd=str(d))
-    if not ok:
+    tracked = git_read(d, "ls-files", "-z")
+    if tracked is None or tracked.returncode:
         issues.append("无法读取 git 索引")
         return issues, notes
 
-    files = [ln for ln in tracked.splitlines() if ln.strip()]
+    files = sorted({name for name in tracked.stdout.split("\0") if name})
     aux = [f for f in files if re.match(AUX_PAT, f)]
     local = [f for f in files if re.match(LOCAL_PAT, f)]
 
@@ -120,14 +99,18 @@ def check_repo(d):
         issues.append(f"本机/运行文件被跟踪（{len(local)} 个）：{', '.join(local[:3])}"
                       + (" …" if len(local) > 3 else ""))
 
-    _, st = sh(["git", "status", "--porcelain"], cwd=str(d))
-    n = len([ln for ln in st.splitlines() if ln.strip()])
+    n = snapshot["changed_count"]
     if n:
         notes.append(f"{n} 项未提交改动")
 
-    _, rem = sh(["git", "remote", "get-url", "origin"], cwd=str(d))
-    if not rem:
-        notes.append("未配置远程")
+    if snapshot["sync_status"] == "no-upstream":
+        notes.append("未配置上游")
+    elif snapshot["upstream"]:
+        ahead, behind = snapshot["ahead"], snapshot["behind"]
+        if ahead is None:
+            notes.append(f"上游 {snapshot['upstream']} 的领先/落后状态不可用")
+        elif ahead or behind:
+            notes.append(f"相对上游本地跟踪引用领先 {ahead}，落后 {behind}")
 
     return issues, notes
 
@@ -175,7 +158,7 @@ def main():
         print(f"巡检 {len(repos)} 个仓库：全部通过。")
     else:
         print(f"巡检 {len(repos)} 个仓库：{bad} 个存在问题。")
-    return 0
+    return int(bool(bad))
 
 
 if __name__ == "__main__":

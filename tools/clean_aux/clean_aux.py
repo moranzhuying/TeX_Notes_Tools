@@ -21,13 +21,18 @@ clean_aux.py — 清理 LaTeX 编译产物
 同名（如 `main.pdf` ↔ `main.tex`）时才删。`outputs/`、`SkillProjects/`
 一类区域里的同名 `.log/.out/.pdf` 不会被误删。
 """
+import argparse
+from datetime import date
 import os
+import stat
 import sys
 from pathlib import Path
+from tempfile import mkdtemp
 
 # 工作区来自 app_paths：安装形态读配置，便携形态回退程序目录的父级
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
+from repository_status import git_read, has_git_entry  # noqa: E402
 
 WORKSPACE = _workspace()
 
@@ -47,56 +52,78 @@ AREAS = {
 
 # 默认不扫的区域：outputs 是混合交付区（含重要产物），SkillProjects 是探针副本
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".workbuddy",
-             "outputs", "SkillProjects", "_logs", "_state"}
+             "outputs", "SkillProjects", "_logs", "_state", "blobs"}
 
 
 def human(n):
     return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
 
 
+def protected(path, cache):
+    for repo in path.parents:
+        if not has_git_entry(repo):
+            continue
+        if repo not in cache:
+            listing = git_read(repo, "ls-files", "-z")
+            cache[repo] = (None if listing is None or listing.returncode else
+                           {os.path.normcase(item) for item in listing.stdout.split("\0")})
+        known = cache[repo]
+        return known is None or os.path.normcase(path.relative_to(repo).as_posix()) in known
+    return False
+
+
+def fingerprint(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or path.resolve() != path or info.st_nlink > 1
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        return None
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+
+
+def recorder_outputs(manifest):
+    cwd = manifest.parent
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if line.startswith("PWD "):
+            value = Path(line[4:])
+            cwd = value if value.is_absolute() else manifest.parent / value
+        elif line.startswith("OUTPUT "):
+            output = cwd / line[7:]
+            if output.parent.resolve() == manifest.parent:
+                yield manifest.parent / output.name
+
+
 def collect(root, with_pdf):
-    """扫描 root 下的编译产物，返回 {仓库相对路径: [(文件, 大小), ...]}。
-
-    只认「LaTeX 上下文」：产物所在目录必须有 .tex 源文件；PDF 还要求
-    文件名 stem 与该目录某个 .tex 相同。这样 outputs/、SkillProjects/
-    里的同名 .log/.out/.pdf 不会被误删。
-    """
-    # 第一遍：按目录收集 .tex 的 stem
-    tex_stems = {}
+    """从构建记录收集同目录输出，保留受控或归属不明的文件。"""
+    root = root.resolve()
+    found, tracked, seen = {}, {}, set()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        folder = Path(dirpath)
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS
+                       and (folder / name).resolve() == folder / name]
         for name in filenames:
-            if name.lower().endswith(".tex"):
-                key = os.path.normcase(str(Path(dirpath)))
-                tex_stems.setdefault(key, set()).add(Path(name).stem.lower())
-
-    found = {}
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        key = os.path.normcase(str(Path(dirpath)))
-        stems = tex_stems.get(key)
-        if not stems:
-            continue  # 该目录没有 .tex，不属于 LaTeX 上下文
-        for name in filenames:
-            p = Path(dirpath) / name
-            low = name.lower()
-            is_aux = (p.suffix.lower() in AUX_EXT
-                      or low.endswith(".synctex.gz")
-                      or low.endswith(".run.xml"))
-            is_pdf = with_pdf and p.suffix.lower() == ".pdf"
-            if not (is_aux or is_pdf):
-                continue
-            if is_pdf and p.stem.lower() not in stems:
+            manifest = folder / name
+            if manifest.suffix.lower() != ".fls":
                 continue
             try:
-                size = p.stat().st_size
-            except OSError:
+                if fingerprint(manifest) is None or protected(manifest, tracked):
+                    continue
+                outputs = list(recorder_outputs(manifest))
+            except (OSError, UnicodeError):
                 continue
-            try:
-                rel = str(p.parent.relative_to(WORKSPACE))
-            except ValueError:
-                rel = str(p.parent)
-            found.setdefault(rel, []).append((p, size))
+            for path in outputs:
+                if path in seen or protected(path, tracked):
+                    continue
+                suffixes = ("".join(path.suffixes[-2:]), path.suffix.lower())
+                if not (any(s.lower() in AUX_EXT for s in suffixes)
+                        or with_pdf and path.suffix.lower() == ".pdf"):
+                    continue
+                try:
+                    identity = fingerprint(path)
+                except OSError:
+                    continue
+                if identity is not None:
+                    seen.add(path)
+                    found.setdefault(str(path.parent), []).append((path, identity))
     return found
 
 
@@ -111,12 +138,14 @@ def scan(root, with_pdf):
     total_files = total_size = 0
     for i, (key, items) in enumerate(groups, 1):
         n = len(items)
-        size = sum(s for _, s in items)
+        size = sum(identity[-1] for _, identity in items)
         total_files += n
         total_size += size
         kinds = sorted({(f.suffix.lower() or f.name.split(".")[-1]) for f, _ in items})
         print(f"  {i}. {key}")
         print(f"       {n} 个文件  {human(size)}   {', '.join(kinds[:8])}")
+        for path, _ in items:
+            print(f"       {path}")
 
     print()
     print(f"合计：{total_files} 个文件，{human(total_size)}")
@@ -146,16 +175,29 @@ def parse_selection(text, n):
 
 
 def delete_items(items):
-    """删除给定文件，返回 (成功数, 失败数, 释放字节)。"""
+    """把核验过的产物移出构建目录，保留完整备份。"""
     removed = failed = freed = 0
-    for p, size in items:
+    backup_root = WORKSPACE.resolve() / ".workbuddy/backup/clean-aux"
+    try:
+        backup_root.mkdir(parents=True, exist_ok=True)
+        backup = Path(mkdtemp(prefix=date.today().isoformat() + "-", dir=backup_root))
+    except OSError as error:
+        print(f"  ✗ 无法建立产物备份：{error}")
+        return 0, len(items), 0
+    print(f"  产物备份：{backup}")
+    for path, identity in items:
         try:
-            p.unlink()
+            relative = path.resolve().relative_to(WORKSPACE.resolve())
+            if not relative.parts or identity is None or fingerprint(path) != identity:
+                raise ValueError("文件或 Git 跟踪状态在预览后变化")
+            destination = backup / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(destination)
             removed += 1
-            freed += size
-        except OSError as e:
+            freed += identity[-1]
+        except (OSError, ValueError) as e:
             failed += 1
-            print(f"  ✗ 删除失败：{p}（{e}）")
+            print(f"  ✗ 移出失败：{path}（{e}）")
     return removed, failed, freed
 
 
@@ -170,6 +212,7 @@ def confirm(prompt):
 def interactive():
     """没有参数时的交互面板：列出来，直接选着删。"""
     area, with_pdf = "all", False
+    had_failure = False
     while True:
         scan_root = WORKSPACE if area == "all" else (WORKSPACE / AREAS[area])
         print("=" * 64)
@@ -183,7 +226,7 @@ def interactive():
             return 1
         groups = scan(scan_root, with_pdf)
         if not groups:
-            return 0
+            return int(had_failure)
 
         print()
         print("  要删哪些？")
@@ -211,17 +254,18 @@ def interactive():
             continue
 
         targets = [it for i in picked for it in groups[i - 1][1]]
-        size = sum(s for _, s in targets)
+        size = sum(identity[-1] for _, identity in targets)
         if not confirm(f"\n  确认删除 {len(targets)} 个文件（{human(size)}）？"):
             continue
         removed, failed, freed = delete_items(targets)
-        print(f"\n  ✓ 删除 {removed} 个文件，释放 {human(freed)}"
+        had_failure |= bool(failed)
+        print(f"\n  已移出 {removed} 个文件，共 {human(freed)}"
               + (f"，{failed} 个失败" if failed else ""))
         try:
             input("\n  按回车继续（重新扫描）…")
         except (EOFError, KeyboardInterrupt):
             break
-    return 0
+    return int(had_failure)
 
 
 def main():
@@ -234,19 +278,13 @@ def main():
     if not argv:                      # 无参数 → 交互面板
         return interactive()
 
-    do_write = "--write" in argv
-    assume_yes = "--yes" in argv
-    with_pdf = "--with-pdf" in argv
-
-    area = "all"
-    if "--area" in argv:
-        i = argv.index("--area")
-        if i + 1 < len(argv):
-            area = argv[i + 1]
-
-    if area not in ("all", *AREAS):
-        print(f"未知区域：{area}（可选 all / {' / '.join(AREAS)}）")
-        return 1
+    parser = argparse.ArgumentParser(description="从 TeX 构建记录预览并备份清理编译产物")
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--yes", action="store_true")
+    parser.add_argument("--with-pdf", action="store_true")
+    parser.add_argument("--area", default="all", choices=("all", *AREAS))
+    args = parser.parse_args(argv)
+    do_write, assume_yes, with_pdf, area = args.write, args.yes, args.with_pdf, args.area
 
     scan_root = WORKSPACE if area == "all" else (WORKSPACE / AREAS[area])
     if not scan_root.is_dir():
@@ -267,14 +305,15 @@ def main():
         print("\n以上仅列出。加 --write 执行删除（不带参数运行则是交互面板）。")
         return 0
 
-    if not assume_yes and not confirm("\n确认删除以上编译产物？"):
+    targets = [it for _key, items in groups for it in items]
+    if (not assume_yes or len(targets) > 10) and not confirm("\n确认把以上编译产物移到备份？"):
         print("已取消。")
         return 0
 
-    removed, failed, freed = delete_items([it for _k, items in groups for it in items])
-    print(f"\n完成：删除 {removed} 个文件，释放 {human(freed)}"
+    removed, failed, freed = delete_items(targets)
+    print(f"\n完成：移出 {removed} 个文件，共 {human(freed)}"
           + (f"，{failed} 个失败" if failed else ""))
-    return 0
+    return int(bool(failed))
 
 
 if __name__ == "__main__":
