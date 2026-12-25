@@ -15,6 +15,7 @@
 8. `record_fields` 每份 `Materials/**/record.md` 的 `待核对问题`、`证明位置与待补事项` 是否取规范词表。
 9. `checkpoints`  `.workbuddy/checkpoints/*.md` 是否七节齐全、≤100 行、抬头元信息合规。
 10. `readme_order` 11 本笔记 README 五节序与 Exam 八门课程 README 四节序是否合规。
+11. `template_docs` 五套 LaTeX 模板的现行链接、入口、命令和文档格式。
 
 口径（来自本仓库三次修检查器的教训）：
   · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`；
@@ -39,6 +40,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from template_docs import Audit as TemplateDocsAudit
+from template_docs import build_fixture as build_template_docs_fixture
 
 SKIP = ("backup", "_archive", "testbed", "cache", "tmp")
 LIMITS = {"MEMORY.md": 4000, "AGENTS.md": 8000}
@@ -126,9 +130,10 @@ def check_limits(root: Path, rep: Report) -> None:
 
 
 def _preamble_sha(d: Path) -> str:
-    """一个 preamble/ 目录的内容摘要：文件名 + 每个文件 sha256 的稳定拼接。"""
-    files = sorted(p for p in d.iterdir() if p.is_file())
-    raw = "|".join(f"{p.name}:{sha(p)}" for p in files)
+    """递归比对各组件的相对路径和文件内容。"""
+    files = sorted((p.relative_to(d).as_posix(), sha(p))
+                   for p in d.rglob("*") if p.is_file())
+    raw = "\0".join(f"{name}:{digest}" for name, digest in files)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -149,7 +154,7 @@ def check_sty(root: Path, rep: Report) -> None:
     major = len(major_v)
 
     # 主组应当恰是：笔记集（有 Materials 的笔记）+ Learning/LaTeXTemplate/Math-Note
-    want = {f"Learning/LaTeXNotes/{b.name}/preamble" for b in books(root) if (b / "preamble").is_dir()}
+    want = {f"Learning/LaTeXNotes/{b.name}/preamble" for b in books(root)}
     want.add("Learning/LaTeXTemplate/Math-Note/preamble")
     got = set(major_v)
     extra, missing = sorted(got - want), sorted(want - got)
@@ -462,6 +467,11 @@ def build_fixture(root: Path) -> None:
     # 模板：Math-Note 与笔记同源；Beamer / Article 是分叉版
     (root / "Learning/LaTeXTemplate/Math-Note/preamble").mkdir(parents=True)
     (root / "Learning/LaTeXTemplate/Math-Note/preamble/macros.tex").write_text("same", encoding="utf-8")
+    for preamble in (*sorted((root / "Learning/LaTeXNotes").glob("*/preamble")),
+                     root / "Learning/LaTeXTemplate/Math-Note/preamble"):
+        nested = preamble / "layout"
+        nested.mkdir()
+        (nested / "headings.tex").write_text("common headings", encoding="utf-8")
     for name in ("Learning/LaTeXTemplate/Beamer", "Learning/LaTeXTemplate/Article"):
         d = root / name
         (d / "preamble").mkdir(parents=True)
@@ -486,6 +496,13 @@ def build_fixture(root: Path) -> None:
     return notes
 
 
+def check_template_docs(root: Path, rep: Report) -> None:
+    TemplateDocsAudit(root, rep.add, {
+        "待核对问题": (PENDING_OK, PENDING_PREFIX),
+        "证明位置与待补事项": (PROOF_OK, PROOF_PREFIX),
+    }).run()
+
+
 def run_all(root: Path) -> Report:
     rep = Report()
     check_spec_copy(root, rep)
@@ -498,6 +515,7 @@ def run_all(root: Path) -> Report:
     check_record_fields(root, rep)
     check_checkpoints(root, rep)
     check_readme_order(root, rep)
+    check_template_docs(root, rep)
     return rep
 
 
@@ -508,6 +526,7 @@ def self_test() -> int:
         root = Path(td) / "ws"
         root.mkdir()
         build_fixture(root)
+        build_template_docs_fixture(root)
         clean = run_all(root)
         if clean.fails():
             ok = False
@@ -517,14 +536,18 @@ def self_test() -> int:
         else:
             print("  干净仓：无 FAIL")
 
-        def inject(name: str, mutator, expect: str) -> None:
+        def inject(name: str, mutator, expect: str, message: str = "") -> None:
             nonlocal ok
             with tempfile.TemporaryDirectory() as td2:
                 r2 = Path(td2) / "ws"
                 shutil.copytree(root, r2)
                 mutator(r2)
-                rep = run_all(r2)
-                hit = any(c == expect for _, c, _ in rep.fails())
+                if expect == "template_docs":
+                    rep = Report()
+                    check_template_docs(r2, rep)
+                else:
+                    rep = run_all(r2)
+                hit = any(c == expect and message in m for _, c, m in rep.fails())
                 print(f"  注入 {name}: {'命中' if hit else '未命中（失败）'} -> {expect}")
                 if not hit:
                     ok = False
@@ -536,6 +559,9 @@ def self_test() -> int:
         # 主组里混进分叉版本：把某一本笔记的 style 改成与多数不一致
         inject("笔记 sty 掉队", lambda r: (r / "Learning/LaTeXNotes/B03/preamble/macros.tex")
                .write_text("drifted", encoding="utf-8"), "sty")
+        inject("递归样式组件掉队",
+               lambda r: (r / "Learning/LaTeXNotes/B03/preamble/layout/headings.tex")
+               .write_text("drifted nested headings", encoding="utf-8"), "sty")
         # 主组缺一份：Math-Note 被删，主组只剩笔记，不再覆盖 Math-Note
         inject("Math-Note sty 缺失", lambda r: shutil.rmtree(r / "Learning/LaTeXTemplate/Math-Note/preamble"),
                "sty")
@@ -560,6 +586,37 @@ def self_test() -> int:
                .write_text("# Course\n\n## 考试信息\nx\n\n## 文件结构\nx\n\n## 材料\nx\n\n## 关联\nx\n",
                            encoding="utf-8"), "readme_order")
 
+        def edit_template_doc(root, path, before, after):
+            target = root / "Learning/LaTeXTemplate" / path
+            current = target.read_text(encoding="utf-8")
+            if before not in current:
+                raise ValueError(f"自检夹具缺少待修改文字：{path}：{before}")
+            target.write_text(current.replace(before, after, 1), encoding="utf-8", newline="")
+
+        cases = (
+            ("现行文档断链", "Math-Note/README.md", "(config/metadata.tex)", "(config/deleted.tex)", "链接目标不存在"),
+            ("链接大小写不符", "Math-Note/README.md", "(config/metadata.tex)", "(config/Metadata.tex)", "链接目标不存在或大小写不符"),
+            ("标题锚点失效", "Math-Note/README.md", "#重复标题-1", "#重复标题-9", "找不到标题锚点"),
+            ("命令参数拼错", "Math-Note/README.md", "--dry-run", "--dry-run-typo", "无参数 --dry-run-typo"),
+            ("现行配置路径失效", "Math-Note/README.md", "# 模板", "# 模板\n\n`config/missing.tex`", "配置或入口文件不存在"),
+            ("文章旧宏包入口", "Math-Article-Writing/README.md", "# 模板", "# 模板\n\n`\\usepackage{./structure}`", "旧的 structure 导言区入口"),
+            ("笔记旧父级宏包路径", "Math-Note/README.md", "# 模板", "# 模板\n\n使用 `../structure`。", "旧的 structure 导言区入口"),
+            ("笔记旧样式文件", "Math-Note/README.md", "# 模板", "# 模板\n\n编辑 `structure.sty`。", "旧的 structure 导言区入口"),
+            ("缺少示意路径标注", "Math-Note/README.md", "先自行准备", "图源已经位于", "配置或入口文件不存在：figures/example.tex"),
+            ("跨目引用旧格式", "Math-Note/README.md", "# 模板", "# 模板\n\n第2章 §7 no.1 命题 3。", "旧的 no. 编号"),
+            ("课件作者旧入口", "Beamer-Presentation-Normal/README.md", "# 模板", "# 模板\n\n在 `main.tex` 修改作者。", "课件作者或单位应在"),
+            ("资料字段缺失", "Math-Note/Materials/C01/S01/N01/record.md", "- PDF 页序号：未检查\n", "", "缺少字段或填写值：PDF 页序号"),
+            ("字段状态越界", "Math-Note/Materials/C01/S01/N01/record.md", "待核对问题：未检查", "待核对问题：已检查", "状态不在词表"),
+            ("审核表头过时", "Math-Note/Materials/C01/S01/review.md", "目编号 | 标题", "编号 | 标题", "审核表头"),
+            ("审核表分隔列数不符", "Math-Note/Materials/C01/S01/review.md", "|" + "---|" * 10, "|" + "---|" * 11, "审核表头"),
+            ("术语状态与分区不符", "Math-Note/GLOSSARY.md", "## 二、待终审", "| test | test | 测试 | 待终审 | 示例 |\n\n## 二、待终审", "状态应为 已定"),
+            ("现代日志日期无效", "Exam-Workbook/CHANGELOG.md", "2026-01-01", "2026-02-31", "日期标题应为有效日期"),
+            ("现代日志分类不符", "Exam-Workbook/CHANGELOG.md", "### 修复", "### 杂项", "分类应位于日期下"),
+            ("历史记录之前的断链", "Exam-Workbook/CHANGELOG.md", "- 修复示例。", "- [现行路径](retired.md)", "链接目标不存在"),
+        )
+        for name, path, before, after, message in cases:
+            inject(name, lambda r, p=path, b=before, a=after: edit_template_doc(r, p, b, a), "template_docs", message)
+
     print("自检", "通过" if ok else "不通过")
     return 0 if ok else 1
 
@@ -568,13 +625,26 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="文档层体检")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[3]))
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--check", choices=("template_docs", "review-bindings"), help="仅检查指定项目")
+    ap.add_argument("--csv", type=Path, help="新建审核关联明细，拒绝覆盖")
+    ap.add_argument("--json", action="store_true", help="输出审核关联 JSON")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
 
     root = Path(a.root)
+    root = root.resolve()
+    if a.check == "review-bindings":
+        import review_bindings
+        return review_bindings.run(root, a.csv, a.json)
+    if a.csv or a.json:
+        ap.error("--csv 和 --json 需要 --check review-bindings")
     print(f"工作区：{root}")
-    rep = run_all(root)
+    if a.check == "template_docs":
+        rep = Report()
+        check_template_docs(root, rep)
+    else:
+        rep = run_all(root)
     rep.dump()
     fails = rep.fails()
     print(f"结论：{'通过' if not fails else f'{len(fails)} 项不通过'}")
