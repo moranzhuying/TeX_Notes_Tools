@@ -161,6 +161,22 @@ def check_manifest(book: str, base: Path) -> list[str]:
 # ---------------------------------------------------------------- 2. toc
 
 
+# 原书的 Examples 组首与第一例共用一目，后续例分别编号。
+TOC_EXAMPLE_GROUPS = {("Integral_Theory", 7, 3): 3}
+TOC_ITEM = re.compile(r"\*?\s*(?:(\d{1,2})\.)?(\d{1,2})")
+
+# 项目 TOC.md 仅收正文。下列编号附录用 S 目录承载，须单独与原书目录核对。
+# 李群英译本 IV–VI 册 PDF p7；VII–IX 册 PDF p6、p10。
+NUMBERED_APPENDICES = {
+    "Lie_Groups_and_Lie_Algebras": {
+        (4, 3): (3, "Appendix. Graphs"),
+        (7, 6): (2, "Appendix I - Polynomial maps and Zariski topology"),
+        (9, 10): (3, "Appendix I - Structure of compact groups"),
+        (9, 11): (2, "Appendix II - Representations of real, complex or quaternionic type"),
+    },
+}
+
+
 def toc_units(book: str, notes: Path) -> dict[tuple[int, int, int], str]:
     """TOC 目表 → {(C, S, N): 标题}。
 
@@ -177,6 +193,7 @@ def toc_units(book: str, notes: Path) -> dict[tuple[int, int, int], str]:
     max_ch = 0
     sec = 0
     in_table = False
+    examples_start = None
     for line in toc.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if re.match(r"^##\s+册[:：]", s):
@@ -198,6 +215,7 @@ def toc_units(book: str, notes: Path) -> dict[tuple[int, int, int], str]:
             continue
         if re.match(r"^\|\s*目\s*\|\s*标题\s*\|", s):
             in_table = True
+            examples_start = None
             continue
         if not in_table:
             continue
@@ -208,12 +226,11 @@ def toc_units(book: str, notes: Path) -> dict[tuple[int, int, int], str]:
         if len(cells) < 2 or set(cells[0]) <= set("-: "):
             continue
         num, title = cells[0], cells[1]
-        if not re.match(r"^\d{1,2}(\.\d{1,2})?$", num):
+        item = TOC_ITEM.fullmatch(num)
+        if item is None:
             continue
-        if "." in num:
-            sec_use, n2 = (int(x) for x in num.split("."))
-        else:
-            sec_use, n2 = sec, int(num)
+        sec_use = int(item[1]) if item[1] else sec
+        n2 = int(item[2])
         if book in CHAPTERLESS:
             c = next((c for lo, hi, c in CHAPTERLESS[book] if lo <= sec_use <= hi), None)
             if c is None:
@@ -223,6 +240,12 @@ def toc_units(book: str, notes: Path) -> dict[tuple[int, int, int], str]:
         else:
             c_use, s_use = base + (ch - (first or 1) + 1), sec_use
         if not c_use or not s_use:
+            continue
+        if examples_start is not None and not item[1]:
+            # 保留子目原号的间隔，目录漏列某例时不向前补号。
+            n2 = examples_start + n2 - 1
+        elif title.casefold() == "examples" and n2 == TOC_EXAMPLE_GROUPS.get((book, c_use, s_use)):
+            examples_start = n2
             continue
         out[(c_use, s_use, n2)] = title
     return out
@@ -234,7 +257,7 @@ def disk_units(base: Path) -> dict[tuple[int, int, int], str]:
         m1 = re.fullmatch(r"C(\d{2})", d.parent.parent.name)
         m2 = re.fullmatch(r"S(\d{2})", d.parent.name)
         m3 = re.fullmatch(r"N(\d{2})", d.name)
-        if m1 and m2 and m3:
+        if m1 and m2 and m3 and d.is_dir():
             out[(int(m1.group(1)), int(m2.group(1)), int(m3.group(1)))] = d.name
     return out
 
@@ -244,15 +267,28 @@ def check_toc(book: str, base: Path, notes: Path) -> list[str]:
     disk = disk_units(base)
     if not toc:
         raise Unavailable(f"{book}: TOC 无可解析目表")
-    missing = sorted(set(toc) - set(disk))
-    extra = sorted(set(disk) - set(toc))
-    print(f"[toc] {book}: TOC {len(toc)} 目，磁盘 {len(disk)} 目，"
-          f"TOC 有磁盘无 {len(missing)}，磁盘有 TOC 无 {len(extra)}")
-    for k in missing[:10]:
-        print(f"    缺 C{k[0]:02d}/S{k[1]:02d}/N{k[2]:02d}  {toc[k][:56]}")
-    for k in extra[:10]:
-        print(f"    多 C{k[0]:02d}/S{k[1]:02d}/N{k[2]:02d}")
-    return [f"{book} 缺 {k}" for k in missing]
+    sections = NUMBERED_APPENDICES.get(book, {})
+    appendix = {
+        (c, s, n): title
+        for (c, s), (count, title) in sections.items()
+        for n in range(1, count + 1)
+    }
+    appendix_disk = {k for k in disk if k[:2] in sections}
+    pools = [("TOC", toc, disk.keys() - appendix_disk)]
+    if appendix:
+        pools.append(("编号附录", appendix, appendix_disk))
+    issues = []
+    for label, expected, actual in pools:
+        missing = sorted(expected.keys() - actual)
+        extra = sorted(actual - expected.keys())
+        print(f"[toc] {book}: {label} {len(expected)} 目，磁盘 {len(actual)} 目，"
+              f"{label} 有磁盘无 {len(missing)}，磁盘有 {label} 无 {len(extra)}")
+        for c, s, n in missing[:10]:
+            print(f"    缺 C{c:02d}/S{s:02d}/N{n:02d}  {expected[c, s, n][:56]}")
+        for c, s, n in extra[:10]:
+            print(f"    多 C{c:02d}/S{s:02d}/N{n:02d}")
+        issues.extend(f"{book} 缺 {k}" for k in missing)
+    return issues
 
 
 # ---------------------------------------------------------------- 3. heads
