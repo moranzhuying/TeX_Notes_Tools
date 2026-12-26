@@ -72,6 +72,19 @@ class ContextFeedbackTests(unittest.TestCase):
             self.assertIn("原书或页码未登记", error["error"])
 
     def test_unenabled_chapter_reports_inactive_entry(self):
+        # Keep the fixture inactive even when the real book enables every chapter.
+        parse_main = workbench_context.chapter.parse_main
+        inactive = r"""
+\begin{document}
+\mainmatter
+%\chapter{Flat Modules}
+%\input{./Content/1_Flat_Modules/index}
+\backmatter
+\end{document}
+"""
+        self.enterContext(patch.object(
+            workbench_context.chapter, "parse_main", side_effect=lambda _: parse_main(inactive)
+        ))
         status, context = self.request(
             "GET", "/unit-context?book=Commutative_Algebra&unit=C01/S01/N01"
         )
