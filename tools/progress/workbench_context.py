@@ -72,7 +72,9 @@ def preview(server, store, args):
         raise Conflict("另一个章节正在编译")
     try:
         info, preamble, target = resolve(store, args["unit"])
-        if not target or info["basis"] != args["basis"]:
+        if not target:
+            raise StoreError(info["reason"] or "主文件中没有唯一匹配的活动章入口。")
+        if info["basis"] != args["basis"]:
             raise Conflict("正文或章入口已变化，请刷新")
         chain = daily.participation(store, args["unit"])
         result = chapter.build(store.book, preamble, target)

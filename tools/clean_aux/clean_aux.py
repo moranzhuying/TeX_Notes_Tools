@@ -6,22 +6,21 @@ clean_aux.py — 清理 LaTeX 编译产物
 编译一次就会留下 `.aux/.log/.xdv/.fls/...` 一堆中间文件。它们都被各仓库的
 `.gitignore` 忽略、不会误提交，但会一直堆积占地方。
 
-本工具按仓库分组列出占用，确认后再删。
+本工具按目录分组列出占用，确认后移入备份。
 
 **不带参数运行就是交互面板**（从总面板进来就是这条路）：列出各仓库占用后，
 直接填序号选要清的（`a` 全部、`1,3` 或 `2-4` 选几个），不用记选项。
 
     python clean_aux.py                # 交互面板
-    python clean_aux.py --write        # 删除全部（会先确认）
-    python clean_aux.py --write --yes  # 删除且不确认
+    python clean_aux.py --write        # 确认后移至备份
+    python clean_aux.py --write --yes  # 超过十项仍需确认
     python clean_aux.py --with-pdf     # 连同 PDF 一起清
     python clean_aux.py --area notes   # 只处理某区域：notes / template / tools / all
 
-安全性：只在**含 .tex 的目录**里删编译产物；PDF 仅当与同目录某个 .tex
-同名（如 `main.pdf` ↔ `main.tex`）时才删。`outputs/`、`SkillProjects/`
-一类区域里的同名 `.log/.out/.pdf` 不会被误删。
+仅处理同目录 .fls 记录的未跟踪产物，默认保留 PDF。
 """
 import argparse
+import json
 from datetime import date
 import os
 import stat
@@ -132,7 +131,7 @@ def scan(root, with_pdf):
     found = collect(root, with_pdf)
     groups = [(k, found[k]) for k in sorted(found)]
     if not groups:
-        print("没有找到编译产物，已经是干净的。")
+        print("没有找到符合条件的编译产物。")
         return []
 
     total_files = total_size = 0
@@ -179,6 +178,8 @@ def delete_items(items):
     removed = failed = freed = 0
     backup_root = WORKSPACE.resolve() / ".workbuddy/backup/clean-aux"
     try:
+        if backup_root.resolve() != backup_root:
+            raise OSError("备份目录经过链接或目录联接")
         backup_root.mkdir(parents=True, exist_ok=True)
         backup = Path(mkdtemp(prefix=date.today().isoformat() + "-", dir=backup_root))
     except OSError as error:
@@ -188,10 +189,12 @@ def delete_items(items):
     for path, identity in items:
         try:
             relative = path.resolve().relative_to(WORKSPACE.resolve())
-            if not relative.parts or identity is None or fingerprint(path) != identity:
+            if not relative.parts or identity is None or fingerprint(path) != identity or protected(path, {}):
                 raise ValueError("文件或 Git 跟踪状态在预览后变化")
             destination = backup / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.resolve() != destination or destination.exists() or destination.is_symlink():
+                raise ValueError("备份目标已存在或经过链接")
             path.rename(destination)
             removed += 1
             freed += identity[-1]
@@ -210,7 +213,7 @@ def confirm(prompt):
 
 
 def interactive():
-    """没有参数时的交互面板：列出来，直接选着删。"""
+    """没有参数时列出分组供选择，确认后移到备份。"""
     area, with_pdf = "all", False
     had_failure = False
     while True:
@@ -229,12 +232,12 @@ def interactive():
             return int(had_failure)
 
         print()
-        print("  要删哪些？")
-        print("     a        全部删除（下面这些仓库目录里的编译产物）")
-        print("     1 或 1,3 或 2-4   只删这几个序号")
+        print("  要将哪些产物移至备份？")
+        print("     a        移出全部列出的产物")
+        print("     1 或 1,3 或 2-4   只移出这几个序号")
         print("     p        连 PDF 一起处理（再列一次）")
         print("     notes / template / tools / all   换区域")
-        print("     回车     什么都不删，退出")
+        print("     回车     保持原状，退出")
         try:
             ans = input("\n  选择：").strip()
         except (EOFError, KeyboardInterrupt):
@@ -255,7 +258,7 @@ def interactive():
 
         targets = [it for i in picked for it in groups[i - 1][1]]
         size = sum(identity[-1] for _, identity in targets)
-        if not confirm(f"\n  确认删除 {len(targets)} 个文件（{human(size)}）？"):
+        if not confirm(f"\n  确认移至备份 {len(targets)} 个文件（{human(size)}）？"):
             continue
         removed, failed, freed = delete_items(targets)
         had_failure |= bool(failed)
@@ -293,7 +296,7 @@ def main():
 
     print(f"工作区：{WORKSPACE}")
     print(f"区域　：{area}" + ("（整个工作区）" if area == "all" else f" → {AREAS[area]}"))
-    print(f"模式　：{'删除' if do_write else '仅列出（加 --write 才删除）'}"
+    print(f"模式　：{'移至备份' if do_write else '仅列出（加 --write 才移出）'}"
           + ("，含 PDF" if with_pdf else "，保留 PDF"))
     print()
 
@@ -302,14 +305,25 @@ def main():
         return 0
 
     if not do_write:
-        print("\n以上仅列出。加 --write 执行删除（不带参数运行则是交互面板）。")
+        print("\n以上仅列出。加 --write 移至备份（不带参数运行则是交互面板）。")
         return 0
 
     targets = [it for _key, items in groups for it in items]
+    panel = os.environ.get("TOOLBOX_CONFIRM") == "backup"
+    if panel:
+        print("TOOLBOX_CONFIRM " + json.dumps({"action": "backup",
+              "files": [str(path) for path, _ in targets]}), file=sys.stderr, flush=True)
+        assume_yes = False
     if (not assume_yes or len(targets) > 10) and not confirm("\n确认把以上编译产物移到备份？"):
         print("已取消。")
-        return 0
+        return 3
 
+    if panel:
+        print()
+        current = collect(scan_root, with_pdf)
+        if dict(targets) != {p: identity for items in current.values() for p, identity in items}:
+            print("确认期间清单发生变化，未移出文件。请重新核对。")
+            return 1
     removed, failed, freed = delete_items(targets)
     print(f"\n完成：移出 {removed} 个文件，共 {human(freed)}"
           + (f"，{failed} 个失败" if failed else ""))

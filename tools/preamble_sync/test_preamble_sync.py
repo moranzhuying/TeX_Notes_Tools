@@ -37,6 +37,13 @@ class PreambleSyncTests(unittest.TestCase):
     def plan(self):
         return sync.make_plan(self.root, self.manifest)[0]
 
+    def test_workspace_selection(self):
+        with patch.object(sync.app_paths, "workspace", return_value=self.root) as configured:
+            self.assertEqual(self.call(sync.main, ["check"]), 0)
+            configured.assert_called_once_with()
+        with patch.object(sync.app_paths, "workspace", side_effect=AssertionError):
+            self.assertEqual(self.call(sync.main, ["--root", str(self.root), "check"]), 0)
+
     def apply(self, plan):
         token = sync.digest(sync.json_bytes(plan))
         self.call(sync.apply, self.root, self.manifest, token)

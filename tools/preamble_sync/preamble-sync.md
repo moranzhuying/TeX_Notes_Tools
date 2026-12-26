@@ -4,7 +4,7 @@
 
 ## 一次样式更新
 
-从工作区根目录运行。更新模板之前登记一份新基线，基线文件的父目录须已存在。
+下列示例从工作区根目录运行。显式 `--root` 优先，其次使用面板配置的 `workspace`，未配置时使用程序目录的父目录。更新模板之前登记一份新基线，基线文件的父目录须已存在。
 
 ```powershell
 python -X utf8 -B WorkingTools/tools/preamble_sync/preamble_sync.py

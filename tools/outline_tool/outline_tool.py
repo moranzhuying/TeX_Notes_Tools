@@ -114,7 +114,7 @@ def first_leaf_tex(note, rel):
     return None
 
 
-def scan_note(note, rel, level):
+def scan_note(note, rel, level, warnings=None):
     """只按 \\input 的形状搭出结构（不读标题），每个节点带上 rel 与是否叶子。
 
     `Summary/`（小结）、`Figures/`、`intro.tex`（层内导引）不是正文脉络的一部分：
@@ -125,8 +125,13 @@ def scan_note(note, rel, level):
     nodes = []
     if not idx.is_file():
         return nodes
-    for ln in idx.read_text(encoding="utf-8", errors="replace").splitlines():
+    for number, ln in enumerate(idx.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         m = INPUT_RE.match(ln)
+        if not m:
+            # 单个静态输入后跟排版字符时仍保留目标，同时提示核对原行。
+            m = re.fullmatch(r"\s*%?\s*\\input\{([^{}]+)\}\s*[^%\\{}\s]+\s*(?:%.*)?", ln)
+            if m and warnings is not None:
+                warnings.append(f"{rel}/index.tex:{number} 输入命令后有额外字符，请核对")
         if not m:
             continue
         target = re.sub(r"^\./", "", m.group(1))
@@ -139,7 +144,7 @@ def scan_note(note, rel, level):
             srel = stem
             nodes.append({
                 "name": Path(srel).name, "_rel": srel, "_leaf": False,
-                "label": "", "children": scan_note(note, srel, level + 1),
+                "label": "", "children": scan_note(note, srel, level + 1, warnings),
             })
         else:
             nodes.append({"name": Path(target).name, "_rel": target, "_leaf": True,
@@ -241,7 +246,7 @@ def export_note(note):
         if not rel.endswith("/index"):
             raise nn.OutlineError(f"正文主体里的 \\input 不是目录：{rel}")
         srel = rel[: -len("/index")]
-        branches.append((cmd_pair, srel, scan_note(note, srel, 1), commented))
+        branches.append((cmd_pair, srel, scan_note(note, srel, 1, warn), commented))
 
     depth = max(1 + nn.tree_depth(kids) for _cp, _rel, kids, _c in branches)
     for _cp, srel, kids, _c in branches:

@@ -7,6 +7,7 @@
 ```bash
 python repo_check.py                 # 巡检全部区域
 python repo_check.py --area notes    # 只查笔记区：notes / template / tools / all
+python repo_check.py --area tools --json  # 输出仓库状态、问题和提示
 ```
 
 总面板选项 9。
@@ -28,7 +29,8 @@ python repo_check.py --area notes    # 只查笔记区：notes / template / tool
 
 - **笔记区**使用 `manager/manager.conf` 的 `root`。未指定时使用工作区 `Learning/LaTeXNotes/`。
 - **模板区**：工作区 `Learning/LaTeXTemplate/` 下各子目录。
-- **工具区**：工作区 `WorkingTools/` 自身是仓库时算一个，否则按其下的子目录算。
+- **工具区**检查 `WorkingTools/` 自身及其直接子仓库。
+- 全部区域与管理器共用发现规则，另纳入工作区下含直接子仓库的其他区域。FETCH_HEAD 记录时间来自本地文件修改时间，未知时不推断远端状态。
 - 候选包括 Git 仓库和链接工作树。仓库状态模块校验各目录确为自身工作树的根。
 
 ## 输出与退出码

@@ -89,7 +89,7 @@ def discover(root, diagnostics=None):
     shelf = root / "Learning/LaTeXNotes" if (root / "Learning/LaTeXNotes").is_dir() else root
     books = []
     for p in sorted(shelf.iterdir()):
-        if not p.is_dir() or not list(p.glob("*_Content.md")):
+        if not p.is_dir():
             continue
         if not p.resolve().is_relative_to(shelf.resolve()):
             if diagnostics is None:
@@ -97,7 +97,8 @@ def discover(root, diagnostics=None):
             diagnostics.append({"code": "book_path_escape", "book": p.name,
                                 "error": "书架入口越界"})
             continue
-        books.append(p)
+        if any(p.glob("*_Content.md")):
+            books.append(p)
     return books
 
 

@@ -157,7 +157,7 @@ def main():
                     profile = base / 'edge-profile'
                     (profile / 'Default').mkdir(parents=True, exist_ok=True)
                     (profile / 'Default' / 'Preferences').write_text(json.dumps({
-                        'user_experience_metrics': {'personalization_data_consent_enabled': True},
+                        'user_experience_metrics': {'personalization_data_consent_enabled': False},
                         'signin': {'allowed': False},
                         'sync': {'requested': False},
                     }), encoding='utf-8')
@@ -254,20 +254,70 @@ def main():
                                 if route == 'standalone-blob': workbench.evaluate('u => URL.revokeObjectURL(u)', blob)
                             current['status'] = 'PASS' if all(current['page' + str(n)]['ready'] for n in (1, 2)) else 'UNVERIFIED'
                         page = workbench; page.bring_to_front()
-                        page.evaluate("() => showPdf('ProbeBook',1)")
+                        page.get_by_text('PDF 浏览与 TeXstudio 定位', exact=True).click()
+                        page.locator('#viewPdf').scroll_into_view_if_needed()
+                        page.locator('#viewPdf').evaluate("button => button.addEventListener('click', () => {window.previewEntryScroll = window.scrollY;}, true)")
+                        def assert_preview_released(scroll):
+                            assert page.locator('#closePdfPreview').is_hidden()
+                            assert page.locator('#pdfViewer').is_hidden()
+                            assert page.evaluate("!document.querySelector('.workspace').inert && document.documentElement.style.overflow !== 'hidden'")
+                            actual_scroll = page.evaluate('window.scrollY')
+                            assert actual_scroll == scroll, (actual_scroll, scroll)
+                            assert page.evaluate("document.activeElement.id === 'viewPdf'")
+
+                        failures = result['preview_failures'] = {}
+                        for endpoint, payload, status, notice in (
+                            ('**/pdfinfo?*', {'available': False, 'notice': '隔离测试：PDF 不可用'}, 200, 'PDF 不可用'),
+                            ('**/api/pdfcontent?*', {'error': '隔离测试：PDF 读取失败'}, 500, 'PDF 读取失败'),
+                        ):
+                            def reject_pdf(route):
+                                route.fulfill(status=status, json=payload)
+
+                            page.route(endpoint, reject_pdf)
+                            try:
+                                page.locator('#viewPdf').click()
+                                page.wait_for_function("notice => document.querySelector('#pdfStatus').textContent.includes(notice)", arg=notice)
+                                assert_preview_released(page.evaluate('window.previewEntryScroll'))
+                                failures[notice] = 'PASS'
+                            finally:
+                                page.unroute(endpoint, reject_pdf)
+
+                        page.locator('#viewPdf').click()
+                        entry_scroll = page.evaluate('window.previewEntryScroll')
                         page.wait_for_function("() => !document.querySelector('#pdfViewer').hidden && document.querySelector('#pdfViewer').src.startsWith('blob:')")
-                        page.locator('#pdfViewer').evaluate("el => {el.style.position='fixed';el.style.left='30px';el.style.top='20px';el.style.width='1040px';el.style.height='880px';el.style.zIndex='99999';}")
                         current = result['routes']['currentblob'] = {}
+                        current['entry_scroll'] = entry_scroll
+                        current['scroll_after_open'] = page.evaluate('window.scrollY')
                         current['page1'] = capture('currentblob', 1)
-                        if current['page1']['ready']:
-                            page.locator('#pdfPage').fill('2'); page.locator('#jumpPdf').evaluate('el=>el.click()')
-                            current['page2'] = capture('currentblob', 2)
-                        current['status'] = 'PASS' if current.get('page2', {}).get('ready') else 'UNVERIFIED'
+                        page.locator('#pdfPage').fill('2')
+                        page.locator('#jumpPdf').click()
+                        current['scroll_after_jump'] = page.evaluate('window.scrollY')
+                        current['page2'] = capture('currentblob', 2)
+                        page.locator('#closePdfPreview').click()
+                        current['scroll_after_close'] = page.evaluate('window.scrollY')
+                        current['focus_restored'] = page.evaluate("document.activeElement.id === 'viewPdf'")
+                        current['controls_pass'] = (entry_scroll > 0 and current['scroll_after_open'] == current['scroll_after_jump'] == 0
+                                                    and current['scroll_after_close'] == entry_scroll and current['focus_restored'])
+                        page.locator('#viewPdf').click()
+                        page.wait_for_function("() => !document.querySelector('#openPdfTab').disabled")
+                        page.locator('#pdfPage').press('Escape')
+                        assert_preview_released(page.evaluate('window.previewEntryScroll'))
+                        current['escape_pass'] = True
+                        current['status'] = 'PASS' if current['controls_pass'] and current['page1']['ready'] and current['page2']['ready'] else 'UNVERIFIED'
                         direct = result['routes']['direct'] = {}
-                        page.evaluate("() => {releasePdf();openSearch();searchTab(true);const el=document.querySelector('#pdfViewer');el.src='/pdf?book=ProbeBook#page=1';el.hidden=false;}")
-                        direct['page1'] = capture('direct', 1)
-                        page.locator('#pdfViewer').evaluate("el => el.src='/pdf?book=ProbeBook#page=2'")
-                        direct['page2'] = capture('direct', 2)
+                        page.evaluate('() => {releasePdf();openSearch();searchTab(true);openPdfPreview();}')
+                        for number in (1, 2):
+                            page.locator('#pdfViewer').evaluate("""(old, url) => {
+                                const frame = old.cloneNode(false);
+                                frame.removeAttribute('src');
+                                old.replaceWith(frame);
+                                frame.hidden = false;
+                                frame.addEventListener('load', () => pdfEvents.push({
+                                    event: 'direct-iframe-load', src: frame.src, time: performance.now(),
+                                }));
+                                frame.src = url;
+                            }""", f'/pdf?book=ProbeBook#page={number}')
+                            direct[f'page{number}'] = capture('direct', number)
                         direct['status'] = 'PASS' if direct['page1']['ready'] and direct['page2']['ready'] else 'UNVERIFIED'
                         workbench.evaluate("() => showPdf('ProbeBook',1)")
                         workbench.wait_for_function("() => !document.querySelector('#openPdfTab').disabled")
@@ -280,6 +330,14 @@ def main():
                             fallback['page' + str(number)] = capture('fallback-click', number)
                             page.close(); page = workbench; page.bring_to_front()
                         fallback['status'] = 'PASS' if all(fallback['page' + str(n)]['ready'] for n in (1, 2)) else 'UNVERIFIED'
+                        page.set_viewport_size({'width': 390, 'height': 740})
+                        for selector in ('#pdfPage', '#jumpPdf', '#openPdfTab', '#closePdfPreview', '#pdfViewer'):
+                            box = page.locator(selector).bounding_box()
+                            assert box and box['width'] > 0 and box['height'] > 0
+                            assert 0 <= box['x'] and box['x'] + box['width'] <= 390, (selector, box)
+                            assert 0 <= box['y'] and box['y'] + box['height'] <= 740, (selector, box)
+                        result['small_viewport_controls_visible'] = True
+                        page.locator('#closePdfPreview').click()
                         result['pdf_events'] = page.evaluate('pdfEvents')
                         result['final_targets'] = cdp.send('Target.getTargets')['targetInfos']
                     finally:

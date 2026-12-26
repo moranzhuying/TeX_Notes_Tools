@@ -90,6 +90,11 @@ check("结果还在", panel.table.rowCount() == rows_before and rows_before > 0)
 
 header = panel.table.horizontalHeader()
 header.resizeSection(0, 260)          # 等价于用户拖到 260，会发 sectionResized
+with patch.object(cfg, "CONFIG_PATH", cfg.CONFIG_PATH.with_name("first-run.json")), \
+     patch.object(Path, "replace", side_effect=PermissionError("fixture config write failure")):
+    panel._save_column_widths()
+    check("首次列宽保存失败有反馈", "列宽保存失败" in panel.hint.text())
+    check("首次列宽保存失败后仍用空默认值", not cfg.CONFIG_PATH.exists() and cfg.load()["column_widths"] == {})
 panel._save_column_widths()
 check("拖动后内存里的宽度已更新", panel._saved_widths[0] == 260,
       "_saved_widths={}".format(panel._saved_widths))
@@ -99,12 +104,25 @@ check("再次刷新不重置列宽", header.sectionSize(0) == 260,
 
 stored = (cfg.load().get("column_widths") or {}).get("16")
 check("宽度落盘", stored is not None and stored[0] == 260, "stored={}".format(stored))
-win.settings_page._save(theme="light")
+settings = win.settings_page
+settings.theme_combo.setCurrentIndex(settings.theme_combo.findData("light"))
 check("交替保存主题保留列宽", cfg.load().get("column_widths", {}).get("16") == stored)
+header.resizeSection(0, 280)
+panel._save_column_widths()
+check("再次保存列宽保留主题", cfg.load()["theme"] == "light" and cfg.load()["column_widths"]["16"][0] == 280)
+before = cfg.CONFIG_PATH.read_bytes()
+with patch.object(Path, "replace", side_effect=PermissionError("fixture config write failure")), \
+     patch.object(win, "toast") as toast:
+    settings.theme_combo.setCurrentIndex(settings.theme_combo.findData("dark"))
+    check("主题保存失败有反馈", toast.called and "设置保存失败" in toast.call_args.args[0])
+    check("主题保存失败保留旧文件", cfg.CONFIG_PATH.read_bytes() == before)
+    panel.reset_column_widths()
+    check("恢复默认列宽保存失败有反馈", "列宽设置保存失败" in panel.hint.text())
+    check("恢复默认列宽保存失败保留旧文件", cfg.CONFIG_PATH.read_bytes() == before)
 
 panel.reset_column_widths()
 check("恢复默认后不再记忆", panel._saved_widths is None)
-check("恢复默认后宽度回落", header.sectionSize(0) != 260,
+check("恢复默认后宽度回落", header.sectionSize(0) != 280,
       "首列={}".format(header.sectionSize(0)))
 
 panel.clear_result()

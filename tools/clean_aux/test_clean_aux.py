@@ -1,6 +1,9 @@
 """Offline checks for recorder-scoped, reversible auxiliary cleanup."""
 import importlib.util
+import os
+import sys
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -52,6 +55,37 @@ class CleanAux(unittest.TestCase):
             moved, failed, _ = CLEAN.delete_items([(path, identity)])
         self.assertEqual((moved, failed), (0, 1))
         self.assertTrue(path.exists())
+
+    def test_panel_rechecks_manifest_before_moving_any_file(self):
+        def approve(_prompt):
+            (self.build / "main.fls").write_text("OUTPUT main.log\n", encoding="utf-8", newline="")
+            return True
+
+        with patch.object(CLEAN, "WORKSPACE", self.root), patch.dict(os.environ, TOOLBOX_CONFIRM="backup"), \
+                patch.object(sys, "argv", ["clean_aux.py", "--write"]), patch.object(CLEAN, "confirm", approve):
+            self.assertEqual(CLEAN.main(), 1)
+        self.assertTrue((self.build / "main.aux").is_file())
+        self.assertTrue((self.build / "main.log").is_file())
+        self.assertFalse((self.root / ".workbuddy").exists())
+
+    def test_git_tracking_is_rechecked_after_preview(self):
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=self.build, env=env, check=True,
+                                  capture_output=True, encoding="utf-8").stdout
+
+        git("init", "-b", "fixture")
+        git("add", "--", "main.log")
+        with patch.object(CLEAN, "WORKSPACE", self.root):
+            targets = next(iter(CLEAN.collect(self.root, with_pdf=False).values()))
+            self.assertEqual([path.name for path, _ in targets], ["main.aux"])
+            git("add", "--", "main.aux")
+            removed, failed, _ = CLEAN.delete_items(targets)
+        self.assertEqual((removed, failed), (0, 1))
+        self.assertEqual((self.build / "main.aux").read_bytes(), b"aux")
+        self.assertEqual((self.build / "main.log").read_bytes(), b"keep untracked")
+        self.assertEqual(git("ls-files").splitlines(), ["main.aux", "main.log"])
 
 
 if __name__ == "__main__":

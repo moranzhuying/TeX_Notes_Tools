@@ -259,7 +259,8 @@ def entries_from_outline(tree, levels, direct=()):
 
         s_no = a_in_c = 0
         for position, sec in enumerate(node["children"], 1):
-            if is_appendix(sec["name"]):
+            # 存量笔记也有 5_Appendix 这样的章内附录，保留原目录名。
+            if is_appendix(sec["name"]) or strip_number(sec["name"]).casefold() == "appendix":
                 a_in_c += 1
                 kind, s = "A", a_in_c
             else:
@@ -478,6 +479,10 @@ def self_test():
     expect = ["C01/S01/N01", "C01/S01/N02", "C01/A01/N01",
               "C02/N01", "C02/N02", "A01/N01"]
     check("编号", codes == expect, ", ".join(codes))
+    old = entries_from_outline([node("1_Chapter", [node("5_Appendix", [node("1_Item")])])],
+                               ["chapter", "section", "subsection"])
+    check("存量带序号附录", old[0]["code"] == "C01/A01/N01"
+          and old[0]["tex"] == "Content/1_Chapter/5_Appendix/1_Item.tex")
 
     source = (
         "## Vol One\n\n- 语言：英文\n- PDF标识：00_Bourbaki/vol1.pdf · 300p · sha1:aa\n"

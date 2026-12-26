@@ -37,8 +37,10 @@ pdf_upright.py — PDF 转正（横躺课件修复）
 （面板按键 `d`）改逆时针。原件已备份，可以放心重试。
 """
 import glob
+import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -311,8 +313,21 @@ def parse_selection(text, n):
     return picked or None
 
 
+def validate_output_parent(path):
+    for parent in reversed(path.parents):
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            continue
+        redirection = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        if not stat.S_ISDIR(info.st_mode) or redirection:
+            raise ValueError(f"输出父路径不是普通目录：{parent}")
+
+
 def output_plan(rows, outdir=None, in_place=False):
     """Resolve every source and destination before processing any PDF."""
+    if in_place and outdir is not None:
+        raise ValueError("--in-place 与 --out 只能选用一个。")
     sources = []
     for filename, info in rows:
         if info is None:
@@ -326,6 +341,8 @@ def output_plan(rows, outdir=None, in_place=False):
     if not sources:
         return []
     if in_place:
+        for src in sources:
+            validate_output_parent(src)
         return [(src, src, src.stat()) for src in sources]
     if outdir is None:
         raise ValueError("请选择输出目录或明确指定 --in-place。")
@@ -338,6 +355,7 @@ def output_plan(rows, outdir=None, in_place=False):
     plan = []
     for src in sources:
         dst = root / src.relative_to(common)
+        validate_output_parent(dst)
         if dst.exists() or dst.is_symlink():
             raise ValueError(f"输出已存在或包含链接：{dst}")
         key = str(dst).casefold()
@@ -364,11 +382,20 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
         return 0, 0
     for src, dst, _ in plan:
         print(f"  {src} → {dst}")
+    if os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
+        print("TOOLBOX_CONFIRM " + json.dumps({
+            "action": "replace" if in_place else "convert",
+            "files": [str(src.absolute()) for src, _, _ in plan],
+            "destinations": [str(dst.absolute()) for _, dst, _ in plan],
+        }), file=sys.stderr, flush=True)
+        assume_yes = False
     if not assume_yes:
         try:
             confirmed = input(f"\\n  转换这 {len(plan)} 份？[y/N] ").strip().lower() in {"y", "yes"}
         except (EOFError, KeyboardInterrupt):
             confirmed = False
+        if os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
+            print()
         if not confirmed:
             print("  已取消。")
             return 0, 0
@@ -377,6 +404,7 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
     for number, (src, dst, expected) in enumerate(plan, 1):
         work = None
         try:
+            validate_output_parent(dst)
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not in_place and (dst.exists() or dst.is_symlink()):
                 raise ValueError("输出目标在预览后发生变化")
@@ -442,7 +470,8 @@ def preflight(files):
               f"{info['pw']:.0f}×{info['ph']:.0f} → {slide}　{tag}")
     print("  " + "-" * 68)
     need = sum(1 for _f, info in rows if info and info["sideways"])
-    print(f"  共 {len(rows)} 份：需转正 {need}，跳过 {len(rows) - need}。")
+    unreadable = sum(info is None for _f, info in rows)
+    print(f"  共 {len(rows)} 份：需转正 {need}，跳过 {len(rows) - need - unreadable}，无法读取 {unreadable}。")
     return rows
 
 
@@ -583,6 +612,9 @@ def cli(argv):
                 outdir = args[i + 1]
                 del args[i:i + 2]
     in_place = "--in-place" in args
+    if in_place and outdir is not None:
+        print("  ✗ --in-place 与 --out 只能选用一个。")
+        return 1
     for flag in ("--dry", "--yes", "--ccw", "--in-place", "-r", "--recursive"):
         while flag in args:
             args.remove(flag)
@@ -600,6 +632,8 @@ def cli(argv):
         return 1
 
     rows = preflight(files)
+    if any(info is None for _f, info in rows):
+        return 1
     need = sum(1 for _f, info in rows if info and info["sideways"])
     if not need:
         return 0
@@ -610,6 +644,8 @@ def cli(argv):
         print("  仅预检，未写文件。请使用 -o 或 --in-place。")
         return 0
     done, failed = run_convert(rows, outdir, assume_yes=yes, ccw=ccw, in_place=in_place)
+    if not done and not failed and os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
+        return 3
     return 0 if failed == 0 and done == need else 1
 
 

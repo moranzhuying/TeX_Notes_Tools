@@ -1,6 +1,7 @@
 """启动配置隔离回归：python -m unittest discover -s progress/tests -p test_workbench_launcher.py。"""
 import contextlib
 import io
+import os
 from pathlib import Path
 import socket
 import sys
@@ -21,7 +22,7 @@ class StartupTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='workbench startup ')
         self.addCleanup(self.temporary.cleanup)
-        self.base = Path(self.temporary.name)
+        self.base = Path(self.temporary.name).resolve()
         self.root = self.base / 'shelf with spaces'
         self.book = self.make_book(self.root, 'Probe')
         self.config = self.base / 'local.json'
@@ -90,6 +91,32 @@ class StartupTests(unittest.TestCase):
             self.skipTest('系统未授予符号链接创建权限')
         with self.assertRaisesRegex(ValueError, '越过书界'):
             wb.root_path(str(self.root), self.config)
+
+    @unittest.skipUnless(os.name == 'nt', '目录junction仅Windows适用')
+    def test_registered_tex_through_junction_escape(self):
+        from _winapi import CreateJunction
+
+        outside = self.base / 'external chapter'
+        outside.mkdir()
+        external = outside / 'unit.tex'
+        external.write_text('外部哨兵', encoding='utf-8', newline='')
+        link = self.book / 'linked-chapter'
+        CreateJunction(str(outside.resolve()), str(link))
+        self.addCleanup(link.rmdir)
+        self.assertEqual(link.resolve(), outside.resolve())
+        entry = self.book / 'Probe_Content.md'
+        contents = entry.read_text(encoding='utf-8')
+        entry.write_text(contents.replace('unit.tex', 'linked-chapter/unit.tex'), encoding='utf-8', newline='')
+        real_open = Path.open
+
+        def guarded_open(path, *args, **kwargs):
+            if path in (external, link / 'unit.tex'):
+                self.fail('不得读取越过书界的登记正文')
+            return real_open(path, *args, **kwargs)
+
+        with patch.object(Path, 'open', guarded_open), self.assertRaisesRegex(ValueError, '越过书界'):
+            wb.root_path(str(self.root), self.config)
+        self.assertEqual(external.read_bytes(), '外部哨兵'.encode('utf-8'))
 
     def test_corrupt_and_atomic_failure(self):
         self.config.write_text('{坏配置', encoding='utf-8')

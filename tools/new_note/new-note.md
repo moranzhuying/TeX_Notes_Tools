@@ -8,9 +8,13 @@ python new_note.py my-note --outline outline.md --abbreviation ABC --dry-run
 python new_note.py my-note --outline outline.md --abbreviation ABC --intro --summary
 ```
 
+Qt 勾选「建好后申请公开发布」后，先创建本地仓库，再列出待公开的文件。只有输入完整的账户名和仓库名并确认，才创建公开仓库并推送核对过的提交。取消后保留本地仓库。
+
 ## 模板兼容性检查
 
 新建书目录用小写英文、数字和单连字符。现有书名及章节结构保持原样。建书先核 Git 身份、钩子与目录生成工具，随后在同卷的 tmp/build 中生成，成功提交后才移到目标位置。中断时可根据输出查看生成现场或重试。公开发布还需检查文件列表并在终端输入完整账号与仓库名，取消后保留本地仓库。
+
+首次提交前会核对 Git 实际生效的 `pre-commit` 路径。`core.hooksPath` 或符号链接使其偏离新仓库的 `.git/hooks/pre-commit`、已有钩子与模板内容不同，或钩子无法写入及启用时，建书停止并保留现场。检查入口或词表不可用时，钩子会阻止首次提交，建书流程随即停止发布。
 
 从工作区根目录运行 `python -X utf8 -B WorkingTools/tools/new_note/check_template.py`。该命令在 `tmp/build/` 分别建立带大纲和无大纲的测试书，检查仓库文档、资料绑定以及标题、版式和索引。每本测试书会在自己的临时本地仓库中完成一次初始化提交，不创建远程或推送。
 

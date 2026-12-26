@@ -208,7 +208,7 @@ def index_page(docs):
             "再点同一张卡片就接上。",
             "结果表的列宽可以拖；拖完会被记住，拖乱了对表头点右键「恢复默认列宽」。"
             "「清空」只清显示，不打断正在跑的任务。",
-            "带「真正写入 / 真正删除」的勾选项默认不勾，先看预演结果再动手。",
+            "新建笔记默认只预演，清理编译产物默认只列清单。公开发布和移到备份前还会要求核对文件清单并确认。",
             "所有配置与数据都不在程序目录里（便携版除外），见每页「文件都在哪」。",
             "面板设置（主题、字号）在左下角「设置」；文档随 exe 一起分发，断网也能看。",
         ]),
@@ -238,10 +238,10 @@ def index_page(docs):
 #: 板块页：与 `panel_core.GROUP_SLUGS` 一一对应
 GROUPS = [
     ("核心工具", "group-core", "日常最常用的四件事：Git 环境、仓库管理、符号库、写作工作台"),
-    ("创建与维护", "group-maintain", "建新笔记、导出大纲、单本笔记的提交与骨架、清理编译产物"),
+    ("创建与维护", "group-maintain", "建新笔记、导出大纲、单本笔记的提交与骨架、备份清理编译产物"),
     ("信息安全与提交", "group-commit", "仓库体检、本机信息扫描、路径检查、规范同步、提交"),
     ("素材与转写", "group-media", "视频转文字：字幕优先，无字幕走本地 whisper"),
-    ("PDF 处理", "group-pdf", "横躺的课件 PDF 就地转正"),
+    ("PDF 处理", "group-pdf", "预览课件 PDF 的转正结果，确认后另存或覆盖"),
     ("运行监测", "group-watch", "报告笔记仓库的本地变更"),
 ]
 
@@ -472,22 +472,23 @@ python tools/progress/workbench_launcher.py --config 另一个配置.json""",
 add(
     slug="05-new-note", no=5, group="创建与维护",
     title="5. 新建笔记",
-    lead="从一个模板目录复制骨架、清掉模板里的测试内容、按大纲生成章节、初始化 git。默认只预演。",
+    lead="从模板生成笔记和章节骨架。面板默认只预演，实际新建时默认只建本地 Git 仓库。",
     entry="创建与维护 → 卡片「新建笔记」→ 填名字与缩写 → 执行",
     cli="python tools/new_note/new_note.py",
     image="tool-05.png",
-    caption="笔记名与缩写是必填；「只预演」默认勾着，先看它准备做什么。",
+    caption="图为旧版界面。当前选项名称见下文。",
     when=[
         "决定开始啃一本新书，要从模板建一本结构一致的笔记。",
         "手上已经有大纲（缩进清单或 md），想让工具一次性把章节骨架建出来。",
         "想确认「从模板到成书」到底会动哪些文件，先预演一遍。",
     ],
     steps=[
-        "填笔记名（字母开头，可含数字下划线与连字符）与缩写（ASCII，例如 GT）。",
+        "填笔记名（例如 <code>general-topology</code>）和缩写（ASCII，例如 GT）。",
         "有大纲就选文件；没有就留空，之后用大纲工具补。",
         "保持「只预演」勾选，执行。看结果里的「将创建 / 将删除 / 将改写」清单。",
         "确认无误，去掉「只预演」再执行一次。",
-        "需要远程仓库就勾「建好后推送」，但要先确保 <code>manager.conf</code> 里有远程账户名。",
+        "需要公开发布时，执行前勾选「建好后申请公开发布」。本地仓库建成后，核对待公开文件，输入完整的"
+        " <code>账户/仓库名</code> 并确认。取消时保留本地仓库。",
     ],
     fields=[
         ("笔记名", "新建目录用小写 ASCII 字母与数字，词间用连字符，例如 <code>general-topology</code>。Windows 保留名不可用。"),
@@ -497,19 +498,20 @@ add(
         ("模板目录", "可空，默认 <code>Learning/LaTeXTemplate/Math-Note</code>。"),
         ("只预演，不写文件", "默认开启。这是安全阀，别在看清单之前关掉它。"),
         ("骨架里建最外层导引 / 各级小结", "默认不建。导引与小结按项目约定默认注释，不占版面。"),
-        ("建好后推送到远程", "需要 <code>gh</code> 或已建好的空仓库。"),
+        ("建好后申请公开发布", "默认关闭。需要已登录的 <code>gh</code> 和 <code>manager.conf</code> 中的账户名。"
+                                  "确认后创建公开的 GitHub 仓库并推送。"),
     ],
-    cli_more="""python tools/new_note/new_note.py --dry-run --name General_Topology --abbreviation GT
-python tools/new_note/new_note.py --name General_Topology --abbreviation GT \\
-    --outline 大纲.md --levels part,section""",
+    cli_more="""python tools/new_note/new_note.py general-topology --abbreviation GT --dry-run
+python tools/new_note/new_note.py general-topology --abbreviation GT --outline 大纲.md --levels part,section
+python tools/new_note/new_note.py another-note --abbreviation AN --push""",
     data=[
         ("新建的笔记", "工作区下的 <code>Learning/LaTeXNotes/&lt;笔记名&gt;/</code>"),
         ("读的模板", "<code>Learning/LaTeXTemplate/Math-Note/</code>（可在表单里改）"),
         ("远程账户名", "<code>manager.conf</code>"),
         ("装进新仓库的 pre-commit 钩子", "<code>tools/check_sensitive/pre-commit</code>"),
     ],
-    warn="「只预演」是本工具唯一的保护措施 —— 去掉勾选后它会真的建目录、改文件、执行 git init。"
-         "第一次用某本新笔记时，先把预演清单从头看到尾。",
+    warn="先核对预演清单，再实际创建。工具预检 Git 身份、提交前钩子和目录生成工具，在临时目录完成首次提交后再将仓库放到目标位置。"
+         "公开发布前还要逐项确认资料可以公开。",
     qa=[
         ("提示「笔记名不合法」",
          "新建笔记目录用小写 ASCII 字母与数字，词间用单个连字符。现有笔记目录无需因此改名。"),
@@ -626,44 +628,44 @@ python tools/note_tools/note_tools.py --note General_Topology --action exercise"
 add(
     slug="08-clean-aux", no=8, group="创建与维护",
     title="8. 清理编译产物",
-    lead="删掉 aux / log / synctex 这类可再生的中间文件。只在「有 .tex 源」的目录里动手。",
+    lead="列出同目录 .fls 构建记录中的未跟踪编译产物。确认后将所列文件移到备份。",
     entry="创建与维护 → 卡片「清理编译产物」→ 选区域 → 执行",
     cli="python tools/clean_aux/clean_aux.py",
     image="tool-08.png",
-    caption="默认扫 Learning/LaTeXNotes，列出目录 / 文件数 / 大小 / 类型；不勾「真正删除」就只是清单。",
+    caption="图为旧版界面。当前选项名称见下文。",
     when=[
         "编译产物攒了几百兆，想清一清。",
-        "仓库体检提示「误跟踪了编译产物」，想知道到底有哪些。",
-        "换机器前想瘦身，但不想误删笔记正文。",
+        "想先查看哪些构建产物占用空间，再决定是否移出。",
+        "想把工作目录中的构建产物集中备份。",
     ],
     steps=[
         "选扫描区域（整个工作区 / Learning/LaTeXNotes / Learning/LaTeXTemplate / WorkingTools）。",
-        "先不勾「真正删除」，执行，看清单。",
-        "确认清单里没有想留的东西，再勾「真正删除」执行一次。",
+        "保持「移到备份」关闭，执行并查看清单。",
+        "需要移出时勾选「移到备份」再执行。面板会列出每个待移动文件的绝对路径，默认取消。核对后再确认。",
     ],
     fields=[
-        ("扫描区域", "默认 Learning/LaTeXNotes；WorkingTools 区域指工具集自身。"),
-        ("连 PDF 一起删", "只删「与同目录某个 <code>.tex</code> 同名」的 PDF，不会碰下载的电子书。"),
-        ("真正删除", "不勾只列清单。这是唯一的安全阀。"),
+        ("扫描区域", "面板默认扫描 <code>Learning/LaTeXNotes</code>。命令行传参时，<code>--area</code> 默认为"
+                     " <code>all</code>，也可指定 <code>notes</code>、<code>template</code> 或 <code>tools</code>。"),
+        ("包括构建记录里的 PDF", "默认关闭。开启后只纳入同目录构建记录中的未跟踪 PDF。"),
+        ("移到备份（不勾只列清单）", "默认关闭。开启后仍须核对绝对路径清单并确认。"),
     ],
-    cli_more="""python tools/clean_aux/clean_aux.py --dry-run
-python tools/clean_aux/clean_aux.py --area Learning/LaTeXNotes --write""",
+    cli_more="""python tools/clean_aux/clean_aux.py --area notes
+python tools/clean_aux/clean_aux.py --area notes --with-pdf
+python tools/clean_aux/clean_aux.py --area notes --write""",
     data=[
-        ("删除范围", "只动扩展名在清单里的中间产物；<code>outputs/</code>、<code>SkillProjects/</code>、"
-                  "<code>_logs/</code>、<code>_state/</code> 默认跳过"),
-        ("不动的东西", ".tex 源、图片、PDF 电子书、转写日志"),
+        ("清理范围", "只处理同目录 <code>.fls</code> 构建记录中的指定类型。已被 Git 跟踪、无法确认跟踪状态"
+                     "或没有构建记录的文件都会保留。"),
+        ("产物备份", "<code>.workbuddy/backup/clean-aux/</code> 下按批次保存，每批保留文件相对于工作区的路径。"),
     ],
-    warn="这个工具会真删文件，且不进回收站。第一次用某个区域时，务必先跑一遍不勾「真正删除」的清单。",
+    warn="先预览，再核对绝对路径清单。命令行用 <code>--write</code> 后取消确认时，退出码为 <code>3</code>。",
     qa=[
         ("清单里有我不认识的文件",
          "看「类型」列：<code>aux</code> / <code>log</code> / <code>synctex</code> 都可再生。<code>fdb_latexmk</code> 是"
-         "latexmk 的依赖记录，删了只是下次全量编译。"),
+         "latexmk 的依赖记录，移出后下次会全量编译。"),
         ("能恢复吗？",
-         "不能，不进回收站。所以清单必须先看。真要保险，先提交一次 git。"),
-        ("为什么 <code>outputs/</code> 里的 log 没被清？",
-         "那里混着转写日志与运行日志，不是 LaTeX 产物。工具只在「同目录有 .tex」的地方动手。"),
-        ("删完编译变慢了",
-         "正常。latexmk 的增量信息（<code>fdb_latexmk</code> / <code>fls</code>）被清掉了，下一次是全量编译。"),
+         "可以。找到执行结果显示的备份批次目录，按保留的相对路径移回。原位已有同名文件时，先核对两份内容。"),
+        ("为什么没有列出某个 <code>log</code>？",
+         "检查同目录 <code>.fls</code> 是否记录了该文件。扫描也会跳过 <code>outputs/</code> 等目录。"),
     ],
     related=["9. 仓库体检", "12. 提交本工具集"],
 )
@@ -948,11 +950,11 @@ python tools/spec_sync/spec_sync.py --sync --safe""",
 add(
     slug="15-pdf-upright", no=15, group="PDF 处理",
     title="15. PDF 转正",
-    lead="把「横版课件被打印成 A4 纵向、内容转了 90°」的 PDF 裁白边、转成 16:9，不重新编码。",
+    lead="为横躺的课件 PDF 裁白边并转成 16:9，无需重新编码。默认只预演。",
     entry="PDF 处理 → 卡片「PDF 转正」→ 选文件或目录 → 执行",
     cli="python tools/pdf_upright/pdf_upright.py",
     image="tool-15.png",
-    caption="输入默认指向工作区的 Exam 目录；「预演」默认勾着。",
+    caption="图为旧版界面。当前选项名称见下文。",
     when=[
         "课件在阅读器里要横着看，或者转正后留大片白边。",
         "打印出来是竖版、内容侧躺。",
@@ -961,24 +963,27 @@ add(
     steps=[
         "选 PDF 文件或目录（目录会展开，默认含子目录）。",
         "保持「预演」勾选，执行，看每份的页数与判定结论。",
-        "确认后取消「预演」再执行。默认就地覆盖，原件备份到系统临时目录。",
-        "转出来是倒立的，勾「逆时针转正」再来一次。",
+        "需要写入时，取消「预演」，指定「另存目录」或勾选「就地覆盖（先备份原件）」。两项只能选一项。",
+        "执行后核对弹窗逐项列出的源文件和目标路径，再确认写入。",
+        "转出来是倒立的，可以从原件重新执行并勾选「逆时针转正」。",
     ],
     fields=[
-        ("PDF 文件或目录", "两者都接受。"),
+        ("PDF 文件或目录", "两者都接受。默认指向工作区的 <code>School/Exam</code>。"),
         ("含子目录", "默认开。"),
-        ("另存目录", "留空则就地覆盖原文件；`-o` 指向源目录会被拒绝（语义是「原件不动」）。"),
-        ("逆时针转正", "默认顺时针 90°；转出来倒立就换这个。"),
+        ("另存目录", "转正后的文件写到指定目录，保留原件。目标不得与原件重合，也不能覆盖已有文件。"),
+        ("就地覆盖（先备份原件）", "默认关闭。开启后，确认写入时会先把原件备份到系统临时目录，再覆盖原件。"),
+        ("逆时针转正（转出来是倒立时用）", "默认顺时针旋转 90°。转出来倒立时可以勾选。"),
         ("预演（不真的转）", "默认开。只报告每份的判断，不写文件。"),
     ],
     cli_more="""python tools/pdf_upright/pdf_upright.py 某课件.pdf
-python tools/pdf_upright/pdf_upright.py Exam -r
-python tools/pdf_upright/pdf_upright.py Exam -r -o D:/输出目录""",
+python tools/pdf_upright/pdf_upright.py School/Exam -r -o D:/输出目录
+python tools/pdf_upright/pdf_upright.py 某课件.pdf --in-place""",
     data=[
-        ("原件备份", "系统临时目录（覆盖前自动备份）"),
+        ("原件备份", "覆盖前自动复制到系统临时目录下的 <code>pdf-upright-backup-*</code>，位置见运行输出。"),
         ("依赖", "<code>pymupdf</code>；缺了会自动找装了它的解释器重跑"),
     ],
-    warn="默认是**就地覆盖**。虽然会先备份到临时目录，但临时目录会被系统清理 —— 重要的原件先自己留一份。",
+    warn="命令行直接传入文件或目录时只预演。另存需加 <code>-o</code>，就地覆盖需显式加 <code>--in-place</code>。"
+         "覆盖生成的备份位于系统临时目录，重要的原件宜另行保留。",
     qa=[
         ("提示「当前 Python 里没有 PyMuPDF」",
          "本机工具 venv 里装了它，正常不会出现。若真出现，说明面板找错了解释器：在设置页确认「工具解释器」，"
@@ -986,7 +991,7 @@ python tools/pdf_upright/pdf_upright.py Exam -r -o D:/输出目录""",
         ("有些页没转，有些转了",
          "判定依据是「整页贴图占页面面积 40% 以上」，扫描件与纯文字页处理方式不同。看预演里的「结论」列。"),
         ("转完反而变成倒的",
-         "源文件原本是逆时针躺的。勾「逆时针转正」重跑。注意这时原件已被覆盖过，建议从备份恢复再转。"),
+         "可以从原件重新执行并勾选「逆时针转正」。若上次选择了就地覆盖，先从备份取回原件。"),
         ("画质会下降吗？",
          "不会。只改页面框与旋转标记，不重新编码图像。"),
         ("能处理整本扫描书吗？",

@@ -1,6 +1,7 @@
 """Read one repository snapshot for workspace and repository tools."""
 from datetime import datetime, timezone
 from pathlib import Path
+import stat
 import subprocess
 
 
@@ -20,6 +21,35 @@ def has_git_entry(path):
     return marker.exists() or marker.is_symlink()
 
 
+def repository_zones(workspace, notes, app_dir):
+    """Shared discovery order for the status view and the repository audit."""
+    out = []
+    notes_p = Path(notes) if notes else workspace / "Learning/LaTeXNotes"
+    if notes_p.is_dir():
+        out.append(("笔记区", notes_p))
+    templates = workspace / "Learning/LaTeXTemplate"
+    if templates.is_dir():
+        out.append(("模板区", templates))
+
+    if not workspace.is_dir():
+        return out
+    for e in sorted(workspace.iterdir()):
+        if not e.is_dir() or e.name.startswith(".") or e.name.startswith("_"):
+            continue
+        if e == notes_p or e == templates:
+            continue
+        if e == app_dir or e == workspace / "WorkingTools":
+            out.append(("工具区", e))
+            continue
+        try:
+            has_repo = any(sub.is_dir() and has_git_entry(sub) for sub in e.iterdir())
+        except OSError:
+            has_repo = False
+        if has_repo:
+            out.append((e.name, e))
+    return out
+
+
 def repository_candidates(directory, include_self=False):
     """Return registered Git directories and linked worktrees in one area."""
     directory = directory.resolve()
@@ -32,6 +62,21 @@ def repository_candidates(directory, include_self=False):
         and path.resolve() == path and has_git_entry(path)
     )
     return candidates
+
+
+def last_fetch_time(path):
+    """Read the timestamp Git recorded for FETCH_HEAD without fetching."""
+    result = git_read(path, "rev-parse", "--git-path", "FETCH_HEAD")
+    if result is None or result.returncode or not result.stdout.strip():
+        return None
+    fetch_head = path / result.stdout.strip()
+    try:
+        info = fetch_head.stat()
+        if stat.S_ISREG(info.st_mode):
+            return datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):
+        pass
+    return None
 
 
 def describe(path: Path) -> dict:
@@ -50,6 +95,7 @@ def describe(path: Path) -> dict:
         "sync_status": "unknown",
         "comparison": "local-tracking-ref",
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "last_fetch": None,
         "diagnostic": None,
     }
     if not path.is_dir():
@@ -67,6 +113,7 @@ def describe(path: Path) -> dict:
         snapshot["status"] = "not-repository"
         snapshot["diagnostic"] = "inside-another-worktree"
         return snapshot
+    snapshot["last_fetch"] = last_fetch_time(path)
     result = git_read(path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
     if result is None or result.returncode:
         snapshot["diagnostic"] = "git-status-unreadable"

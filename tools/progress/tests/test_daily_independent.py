@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -15,6 +14,7 @@ from unittest.mock import patch
 PROGRESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROGRESS))
 import workbench_daily as daily
+import workbench_readonly as readonly
 from workbench_store import BookStore, StoreError
 
 
@@ -22,7 +22,7 @@ class DailyIndependentTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='daily independent ')
         self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
+        self.base = Path(temporary.name).resolve()
         self.root = self.base / 'shelf'
         self.book = self.make_book('Book')
         self.store = BookStore(self.root, self.book)
@@ -40,6 +40,13 @@ class DailyIndependentTests(unittest.TestCase):
 
     def changes(self, ttl=0):
         return daily.Changes(self.root, self.discover, ttl=ttl)
+
+    def make_junction(self, link, target):
+        from _winapi import CreateJunction
+
+        CreateJunction(str(target.resolve()), str(link))
+        self.addCleanup(link.rmdir)
+        self.assertEqual(link.resolve(), target.resolve())
 
     def participation(self, source):
         (self.book / 'main.tex').write_text(source, encoding='utf-8')
@@ -151,21 +158,48 @@ class DailyIndependentTests(unittest.TestCase):
         external = outside / 'external.tex'
         external.write_text('外部哨兵', encoding='utf-8')
         junction = self.book / 'junction escape'
-        result = subprocess.run(['cmd.exe', '/c', 'mklink', '/J', str(junction), str(outside)], capture_output=True)
-        if result.returncode:
-            self.skipTest('当前系统不能创建临时junction')
-        self.addCleanup(lambda: os.rmdir(junction) if junction.exists() else None)
+        changes = self.changes()
+        baseline = changes.read()['books'][0]
+        self.make_junction(junction, outside)
         real_stat = Path.stat
         def guarded(path, *args, **kwargs):
             if path == external or path == junction / 'external.tex':
                 self.fail('不得stat目录junction外部文件')
             return real_stat(path, *args, **kwargs)
-        try:
-            with patch.object(Path, 'stat', guarded):
-                result = self.changes().read()
-        except StoreError:
-            return
-        self.assertEqual(result['books'][0]['file_count'], 3)
+        with patch.object(Path, 'stat', guarded), self.assertRaisesRegex(StoreError, '路径越界'):
+            changes.read()
+        self.assertEqual(changes.books['Book']['version'], baseline['version'])
+        self.assertEqual(external.read_bytes(), '外部哨兵'.encode('utf-8'))
+
+    @unittest.skipUnless(os.name == 'nt', '目录junction仅Windows适用')
+    def test_discovered_book_junction_escape_not_traversed(self):
+        outside = self.base / 'external book'
+        outside.mkdir()
+        (outside / 'Probe_Content.md').write_text('# 外部登记\n', encoding='utf-8', newline='')
+        external = outside / 'unit.tex'
+        external.write_text('外部哨兵', encoding='utf-8', newline='')
+        link = self.root / 'EscapedBook'
+        self.make_junction(link, outside)
+        real_glob, real_stat = Path.glob, Path.stat
+
+        def guarded_glob(path, *args, **kwargs):
+            if path in (link, outside):
+                self.fail('不得通过越界书目录枚举登记文件')
+            return real_glob(path, *args, **kwargs)
+
+        def guarded_stat(path, *args, **kwargs):
+            if path in (external, link / 'unit.tex'):
+                self.fail('不得读取越界书正文的元数据')
+            return real_stat(path, *args, **kwargs)
+
+        diagnostics = []
+        with patch.object(Path, 'glob', guarded_glob), patch.object(Path, 'stat', guarded_stat):
+            self.assertEqual(readonly.discover(self.root, diagnostics), [self.book.resolve()])
+            with self.assertRaisesRegex(StoreError, '路径越界'):
+                self.changes().read()
+        self.assertEqual([(row['code'], row['book']) for row in diagnostics],
+                         [('book_path_escape', 'EscapedBook')])
+        self.assertEqual(external.read_bytes(), '外部哨兵'.encode('utf-8'))
 
     def test_ttl_concurrent_singleflight(self):
         changes = self.changes(ttl=3600)

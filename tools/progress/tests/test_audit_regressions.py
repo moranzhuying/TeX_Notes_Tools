@@ -122,6 +122,28 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(self.request(server, '/patch-summary', reason_only)[0], 200)
         self.assertEqual(self.request(server, routes[1][0])[1]['basis_status'], 'missing')
 
+    def test_review_rejects_stale_table_with_unchanged_basis(self):
+        BookStore(self.root, 'Ready').init()
+        server = self.start(writable=True)
+        route = '/review?book=Ready&unit=' + UNIT
+        snapshot = self.request(server, route)[1]
+        external_edit = REVIEW.replace(' | 无 | 无 |', ' | 无 | 外部更新结论 |')
+        write(self.review, external_edit)
+        fresh = self.request(server, route)[1]
+        self.assertEqual(fresh['basis_token'], snapshot['basis_token'])
+        self.assertNotEqual(fresh['sha256'], snapshot['sha256'])
+
+        payload = {'unit': UNIT, 'expected': snapshot['sha256'],
+                   'expected_basis': snapshot['basis_token'], 'patch': {'body': '进行中'}}
+        self.assertEqual(self.request(server, '/patch-review', payload)[0], 409)
+        self.assertEqual(self.review.read_bytes(), external_edit.encode('utf-8'))
+
+        payload['expected'] = fresh['sha256']
+        self.assertEqual(self.request(server, '/patch-review', payload)[0], 200)
+        row = self.request(server, route)[1]['row']
+        self.assertEqual(row['正文整理'], '进行中')
+        self.assertEqual(row['结论'], '外部更新结论')
+
     def test_duplicate_outside_ancestor_and_request_index_reuse(self):
         store = BookStore(self.root, 'Ready')
         store.init()
@@ -154,6 +176,24 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(self.request(server, '/init', {'confirm': True})[0], 200)
         self.assertEqual(store.initialization(), 'ready')
         self.assertEqual(identity_path.read_bytes(), identity)
+
+    def test_incomplete_initialization_preserves_runtime_without_identity(self):
+        store = BookStore(self.root, 'Ready')
+        identity_path = store.path('Materials/workbench/book.json')
+        runtime_path = store.path('Materials/workbench/runtime.json')
+        runtime = '{"schema_version":1,"book_id":"5d08bb66-ff7a-497a-a9a4-b744cdf86f47","revision":3}\n'
+        write(runtime_path, runtime)
+        server = self.start(writable=True)
+
+        self.assertEqual(self.request(server, '/navigation')[1]['books'][0]['initialization'], 'incomplete')
+        self.assertEqual(self.request(server, '/runtime?book=Ready')[1]['initialization'], 'incomplete')
+        self.assertFalse(identity_path.exists())
+        status, error = self.request(server, '/init', {'confirm': True})
+        self.assertEqual(status, 400)
+        self.assertIn('身份文件缺失', error['error'])
+        self.assertEqual(store.initialization(), 'incomplete')
+        self.assertFalse(identity_path.exists())
+        self.assertEqual(runtime_path.read_bytes(), runtime.encode('utf-8'))
 
     def test_non_lf_review_readable_and_duplicate_summary_scoped(self):
         store = BookStore(self.root, 'Ready')

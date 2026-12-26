@@ -17,6 +17,8 @@ Pandoc 原样转换这类文档时，常见的坏法有这几处：
 
 ## 用法
 
+先用 `python preprocess.py main.tex --preview` 查看展开文本和跳过的输入。此模式不写文件，也不调用 Pandoc。存在缺项时退出码为 1，预览文本可能不完整。
+
 ```bash
 # 只产出中间 tex，人工看一遍
 python preprocess.py main.tex -o main_flat.tex
@@ -56,4 +58,4 @@ pandoc main_flat.tex -o out.docx --resource-path="论文目录"
 ## 依赖
 
 Python 标准库 + Pandoc 3.x。不需要 LaTeX 环境（不编译，只做文本改写）。
-输入展开遇到缺失文件、循环或超过递归深度时会中止导出，并报告不完整输入。输出路径不能覆盖主输入文件。
+输入展开遇到缺失文件、无法解析的宏路径、循环或超过递归深度时会中止导出。中间文件和 Word 输出必须互异，均不能覆盖主文件、已展开的子文件、读取的样式或参考模板。

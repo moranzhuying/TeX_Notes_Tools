@@ -20,6 +20,7 @@
 import contextlib
 import io
 import sys
+import tempfile
 from pathlib import Path
 
 TOOL_DIR = Path(__file__).resolve().parent
@@ -52,10 +53,10 @@ def check_book(book):
 
 
 def _write_temp(name, text):
-    """把大纲写到 tmp/ 下再读回 —— 顺带验证 md 的写出与解析闭环。"""
-    out = _workspace() / "tmp" / "roundtrip"
+    """每次在独立构建目录写入大纲，验证 md 的写出与解析闭环。"""
+    out = _workspace() / "tmp" / "build"
     out.mkdir(parents=True, exist_ok=True)
-    p = out / f"{name}.md"
+    p = Path(tempfile.mkdtemp(prefix="roundtrip-", dir=out)) / f"{name}.md"
     p.write_text(text, encoding="utf-8", newline="")
     return p
 
@@ -69,10 +70,12 @@ def main(argv):
         return 1
 
     bad = 0
+    checked = set()
     for book in sorted(p for p in root.iterdir()
                        if (p / "main.tex").is_file() and (p / "Materials").is_dir()):
         if only and book.name not in only:
             continue
+        checked.add(book.name)
         try:
             got, have, same, diff, missing, extra = check_book(book)
         except Exception as e:                       # noqa: BLE001 一本书失败不该拖垮全批
@@ -80,9 +83,15 @@ def main(argv):
             bad += 1
             continue
         flag = "" if not missing else f"  ← 导出多出 {len(missing)} 条"
+        variants = [k for k, a, b in diff if a.endswith(".tex") and b == a[:-4] + "/index.tex"
+                    and (book / b).is_file() and not (book / a).exists()]
+        extra_items = [k for k in extra if "/N" in k]
+        absent = [k for k in same if not (book / got[k]).is_file()]
+        if missing or extra_items or absent or len(variants) != len(diff) or not (got or have):
+            bad += 1
         print(f"{book.name}：编号 {len(got)} / 台账 {len(have)}；"
               f"一致 {len(same)}，路径不同 {len(diff)}，台账多 {len(extra)}"
-              f"{flag}")
+              f"（其中目级 {len(extra_items)}），目录型目 {len(variants)}，同路径缺文件 {len(absent)}{flag}")
         if not verbose:
             continue
         for k, a, b in diff[:5]:
@@ -91,6 +100,10 @@ def main(argv):
             print(f"    - {k}（导出有 {got[k]}，台账无）")
         for k in extra[:5]:
             print(f"    + {k}（台账有 {have[k]}，导出无）")
+    unknown = sorted(set(only) - checked)
+    if unknown or not checked:
+        print("未检查到指定笔记：" + "、".join(unknown or ["无可检查笔记"]))
+        return 2
     return 1 if bad else 0
 
 

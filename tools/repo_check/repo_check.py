@@ -17,6 +17,7 @@ repo_check.py — 仓库体检
     python repo_check.py              # 巡检全部区域
     python repo_check.py --area notes # 只查笔记区：notes / template / tools / all
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app_paths  # noqa: E402
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
-from repository_status import describe, git_read, repository_candidates  # noqa: E402
+from repository_status import describe, git_read, repository_candidates, repository_zones  # noqa: E402
 
 WORKSPACE = _workspace()                         # 工作区根
 MANAGER_CONF = app_paths.conf_file("manager", "manager.conf")
@@ -55,27 +56,23 @@ def read_conf(path):
 
 def all_repos(area):
     cfg = read_conf(MANAGER_CONF)
-    repos = []
-    # 区域前缀只在 all 模式下给：只查一个区时各区标题多余，仓库名自己就够。
-    tag = (lambda name: name) if area == "all" else (lambda name: "")
-    if area in ("all", "notes"):
+    if area == "all":
+        return [(label, d) for label, base in repository_zones(WORKSPACE, cfg.get("root"), app_paths.APP_DIR)
+                for d in repository_candidates(base, include_self=True)]
+    if area == "notes":
         notes = cfg.get("root", "")
         root = Path(notes) if notes else WORKSPACE / AREAS["notes"]
-        repos += [(tag("笔记区"), d) for d in repository_candidates(root)]
-    if area in ("all", "template", "tools"):
-        for key in ("template", "tools"):
-            if area != "all" and area != key:
-                continue
-            base = WORKSPACE / AREAS[key]
-            label = tag("模板区" if key == "template" else "工具区")
-            repos += [(label, d) for d in repository_candidates(base, include_self=key == "tools")]
-    return repos
+    else:
+        root = WORKSPACE / AREAS[area]
+    return [("", d) for d in repository_candidates(root, include_self=True)]
 
 
-def check_repo(d):
+def check_repo(d, snapshot=None):
     """返回 (问题列表, 提示列表)。"""
     issues, notes = [], []
-    snapshot = describe(d)
+    if snapshot is None:
+        snapshot = describe(d)
+    notes.append("FETCH_HEAD 记录时间 " + (snapshot.get("last_fetch") or "未知"))
     if snapshot["dirty"] is None:
         return [f"无法读取仓库状态（{snapshot['diagnostic']}）"], notes
 
@@ -122,15 +119,26 @@ def main():
         pass
 
     argv = sys.argv[1:]
+    as_json = "--json" in argv
     area = "all"
     if "--area" in argv:
         i = argv.index("--area")
         if i + 1 < len(argv):
             area = argv[i + 1]
     if area not in ("all", *AREAS):
-        print(f"未知区域：{area}（可选 all / {' / '.join(AREAS)}）")
+        print(json.dumps({"error": "unknown area", "repositories": []}) if as_json else
+              f"未知区域：{area}（可选 all / {' / '.join(AREAS)}）")
         return 1
 
+    if as_json:
+        records = []
+        for label, d in all_repos(area):
+            snapshot = describe(d)
+            issues, notes = check_repo(d, snapshot)
+            records.append(dict(snapshot, area=label or area, name=d.name, issues=issues, notes=notes))
+        print(json.dumps({"workspace": str(WORKSPACE), "area": area, "repositories": records},
+                         ensure_ascii=False))
+        return int(not records or any(r["issues"] for r in records))
     print(f"工作区：{WORKSPACE}")
     print(f"区域　：{area}\n")
 

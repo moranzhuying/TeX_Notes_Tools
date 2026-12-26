@@ -8,10 +8,12 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import app_paths
 
-ROOT = Path(__file__).resolve().parents[3]
 SOURCE = Path("Learning/LaTeXTemplate/Math-Note/preamble")
 NOTES = (
     "Algebra",
@@ -286,7 +288,7 @@ def apply(root, manifest, expect):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT, help="包含模板和十一笔记的工作区")
+    parser.add_argument("--root", type=Path, help="包含模板和十一笔记的工作区")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("check", help="只读核对 12 份样式")
     base = commands.add_parser("baseline", help="登记当前或历史同源树的摘要")
@@ -298,7 +300,7 @@ def main(argv=None):
         if command == "apply":
             subparser.add_argument("--expect", required=True, metavar="SHA256")
     args = parser.parse_args(argv)
-    root = args.root.resolve()
+    root = (args.root or app_paths.workspace()).resolve()
     try:
         match args.command:
             case None | "check":

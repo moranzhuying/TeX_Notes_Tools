@@ -1,7 +1,10 @@
 """Offline regression tests for scoped commits and repository operations."""
+from contextlib import redirect_stdout
 import importlib.util
+from io import StringIO
 import os
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 import sys
 from tempfile import mkdtemp
@@ -47,13 +50,16 @@ class GitSafety(unittest.TestCase):
             "GIT_CONFIG_VALUE_0": str(self.root / "unused-hooks"),
             "SENSITIVE_TABLE_DIR": str(self.table),
         }
-        self.git("init", "-b", "test")
-        self.git("config", "--local", "user.name", "Fixture")
-        self.git("config", "--local", "user.email", "fixture@example.invalid")
+        self.initialize_repo(self.repo)
+
+    def initialize_repo(self, repo):
+        self.git("init", "-b", "test", cwd=repo)
+        self.git("config", "--local", "user.name", "Fixture", cwd=repo)
+        self.git("config", "--local", "user.email", "fixture@example.invalid", cwd=repo)
         for name in ("a.md", "b.md", "CHANGELOG.md"):
-            self.write(name, "base\n")
-        self.git("add", "--", "a.md", "b.md", "CHANGELOG.md")
-        self.git("commit", "-m", "fixture baseline")
+            (repo / name).write_text("base\n", encoding="utf-8", newline="")
+        self.git("add", "--", "a.md", "b.md", "CHANGELOG.md", cwd=repo)
+        self.git("commit", "-m", "fixture baseline", cwd=repo)
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.repo, env=self.env,
@@ -62,8 +68,8 @@ class GitSafety(unittest.TestCase):
     def write(self, name, text):
         (self.repo / name).write_text(text, encoding="utf-8", newline="")
 
-    def commit(self, *options, reply=""):
-        return subprocess.run([sys.executable, "-X", "utf8", str(TOOLS / "commit/commit.py"),
+    def commit(self, *options, reply="", script=TOOLS / "commit/commit.py"):
+        return subprocess.run([sys.executable, "-X", "utf8", str(script),
                                "fix(content): 修正说明", "--repo", str(self.repo), *options],
                               input=reply, capture_output=True, encoding="utf-8", env=self.env)
 
@@ -102,6 +108,32 @@ class GitSafety(unittest.TestCase):
         self.assertIn("命中词表", result.stderr)
         self.assertNotIn(TOKEN, result.stdout + result.stderr)
         self.assertEqual(self.git("rev-parse", "HEAD"), old)
+
+    def test_scanner_failure_or_malformed_response_stops_commit(self):
+        tool_copy = self.root / "fake-scanner-tools"
+        tool_copy.mkdir()
+        script = tool_copy / "commit.py"
+        copyfile(TOOLS / "commit/commit.py", script)
+        scanner = tool_copy / "sensitive_scan" / "scan.py"
+        scanner.parent.mkdir()
+        cases = {
+            "nonzero-exit": 'import sys\nprint(sys.stdin.read(), file=sys.stderr)\nraise SystemExit(2)\n',
+            "invalid-json": 'import sys\nprint(sys.stdin.read())\n',
+            "incomplete-json": 'print(\'{"a": []}\')\n',
+            "inconsistent-json": 'print(\'{"a": [], "b": [], "crossline": [], "ok": false}\')\n',
+        }
+        for case, source in cases.items():
+            with self.subTest(case=case):
+                content = f"{TOKEN} {case}\n"
+                self.write("b.md", content)
+                old = self.git("rev-parse", "HEAD")
+                scanner.write_text(source, encoding="utf-8", newline="")
+                result = self.commit("--path", "b.md", "--local", "-y", script=script)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("未返回有效结果", result.stderr)
+                self.assertNotIn(TOKEN, result.stdout + result.stderr)
+                self.assertEqual(self.git("rev-parse", "HEAD"), old)
+                self.assertEqual((self.repo / "b.md").read_bytes(), content.encode("utf-8"))
 
     def test_push_preview_scans_intermediate_outgoing_commit(self):
         old = self.git("rev-parse", "HEAD")
@@ -193,6 +225,29 @@ class GitSafety(unittest.TestCase):
         self.assertEqual(worktree["status"], "clean")
         self.assertEqual(worktree["diagnostic"], "detached-head")
 
+    def test_repository_status_reads_fetch_head_and_reports_behind(self):
+        import repository_status
+
+        self.git("switch", "-c", "upstream-fixture")
+        self.git("commit", "--allow-empty", "-m", "fixture upstream update")
+        newer = self.git("rev-parse", "HEAD")
+        self.git("switch", "test")
+        self.git("remote", "add", "review", str(self.repo))
+        self.git("config", "--local", "branch.test.remote", "review")
+        self.git("config", "--local", "branch.test.merge", "refs/heads/stable")
+        self.git("update-ref", "refs/remotes/review/stable", newer)
+        with patch.dict(os.environ, self.env):
+            self.assertIsNone(repository_status.describe(self.repo)["last_fetch"])
+
+        self.git("fetch", "--no-tags", ".", "HEAD")
+        fetch_head = self.repo / self.git("rev-parse", "--git-path", "FETCH_HEAD")
+        os.utime(fetch_head, (1_700_000_000, 1_700_000_000))
+        with patch.dict(os.environ, self.env):
+            snapshot = repository_status.describe(self.repo)
+        self.assertEqual(snapshot["last_fetch"], "2023-11-14T22:13:20+00:00")
+        self.assertEqual((snapshot["ahead"], snapshot["behind"], snapshot["sync_status"]), (0, 1, "behind"))
+        self.assertEqual(fetch_head.stat().st_mtime, 1_700_000_000)
+
     def test_create_repo_initializes_only_explicit_local_folder(self):
         shelf = self.root / "isolated-books"
         shelf.mkdir()
@@ -209,6 +264,44 @@ class GitSafety(unittest.TestCase):
         self.assertEqual(self.git("remote", cwd=one), "")
         self.assertEqual(self.git("ls-files", cwd=one), "")
         self.assertEqual((one / ".gitignore").read_text(encoding="utf-8"), "# preserve\n")
+
+    def test_batch_preview_failure_never_starts_execution(self):
+        first, second, third = (self.root / name for name in ("preview-1", "preview-2", "preview-3"))
+        calls = []
+
+        def run(command, **kwargs):
+            target = Path(command[command.index("--repo") + 1])
+            calls.append((target, command[-1]))
+            return subprocess.CompletedProcess(command, int(target == second))
+
+        with patch.object(self.manager, "pick_repos", return_value=[first, second, third]), \
+             patch.object(self.manager.subprocess, "run", side_effect=run), redirect_stdout(StringIO()) as output:
+            status = self.manager.commit_push_all({}, msg=self.manager.DEFAULT_MSG, only_push=True,
+                                                  selection="1,2,3", execute=True)
+        self.assertEqual(status, 1)
+        self.assertEqual(calls, [(first, "--dry-run"), (second, "--dry-run")])
+        self.assertIn("预览失败，未执行本批操作", output.getvalue())
+
+    def test_batch_execution_failure_preserves_remaining_repos(self):
+        targets = [self.root / f"execute-{index}" for index in (1, 2, 3)]
+        heads = []
+        for repo, content in zip(targets, ("safe first change", TOKEN, "safe third change")):
+            repo.mkdir()
+            self.initialize_repo(repo)
+            heads.append(self.git("rev-parse", "HEAD", cwd=repo))
+            (repo / "b.md").write_text(content + "\n", encoding="utf-8", newline="")
+        with patch.dict(os.environ, self.env), \
+             patch.object(self.manager, "pick_repos", return_value=targets), redirect_stdout(StringIO()) as output:
+            status = self.manager.commit_push_all({}, msg=self.manager.DEFAULT_MSG, only_push=False,
+                                                  selection="1,2,3", execute=True)
+        self.assertEqual(status, 1)
+        self.assertIn("批处理在 execute-2 处停止", output.getvalue())
+        self.assertNotEqual(self.git("rev-parse", "HEAD", cwd=targets[0]), heads[0])
+        self.assertEqual(self.git("status", "--porcelain", cwd=targets[0]), "")
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=targets[1]), heads[1])
+        self.assertEqual(self.git("status", "--porcelain", cwd=targets[1]), "M  b.md")
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=targets[2]), heads[2])
+        self.assertEqual(self.git("status", "--porcelain", cwd=targets[2]), "M b.md")
 
     def test_symbol_preview_and_backup_preserve_target_bytes(self):
         source = self.repo / "a.md"

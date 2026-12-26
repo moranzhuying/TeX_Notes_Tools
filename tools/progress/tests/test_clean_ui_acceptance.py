@@ -183,7 +183,6 @@ def main():
                                 return image_page.evaluate("""async data => {const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);const bytes=ctx.getImageData(0,0,image.width,image.height).data;let red=0,blue=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i]>170&&bytes[i+1]<80&&bytes[i+2]<80)red++;if(bytes[i+2]>170&&bytes[i]<80&&bytes[i+1]<80)blue++;}return {red,blue};}""",base64.b64encode(raw).decode())
                             page.bring_to_front()
                             page.set_viewport_size({'width':1450,'height':1100})
-                            page.locator('#pdfViewer').evaluate("el => {el.style.position='fixed';el.style.left='20px';el.style.top='20px';el.style.width='1100px';el.style.height='900px';el.style.zIndex='99999';}")
                             browser_cdp = browser.new_browser_cdp_session()
                             plugin_messages=[]
                             browser_cdp.on('Target.receivedMessageFromTarget', lambda event: plugin_messages.append(event))
@@ -222,7 +221,7 @@ def main():
                                 if not record['page1']['ready']:
                                     record['reason']='第一页画布/阅读器未就绪，未尝试page2'; continue
                                 page.locator('#pdfPage').fill('2')
-                                page.locator('#jumpPdf').evaluate('el => el.click()')
+                                page.locator('#jumpPdf').click()
                                 record['page2']=capture_ready(attempt,2,'blue')
                                 record['requested_page2']=page.locator('#pdfViewer').get_attribute('src')
                                 if record['page2']['ready']:
@@ -270,7 +269,16 @@ def main():
                         page.wait_for_function("() => document.querySelector('#message').textContent.includes('手动重新读取')")
                         result['refresh_state'] = {'conclusion':page.locator('#conclusion').input_value(),'baseline':page.locator('#baseline').text_content(),'message':page.locator('#message').inner_text()}
                         check('强制重读保留dirty且基线变化', result['refresh_state']['conclusion']=='隔离dirty保留' and '正文整理：进行中' in result['refresh_state']['baseline'])
-                        book.rename(base / 'removed-book')
+                        # Windows can deny a directory rename while a refresh reader is active.
+                        for attempt in range(21):
+                            try:
+                                book.rename(base / 'removed-book')
+                                result['rename_attempts'] = attempt + 1
+                                break
+                            except PermissionError as error:
+                                if getattr(error, 'winerror', None) not in (5, 32) or attempt == 20:
+                                    raise
+                                page.wait_for_timeout(100)
                         page.locator('#dailyRefresh').click()
                         result['removed_navigation'] = json.loads(http(writable,'/navigation')[1])
                         page.wait_for_function("() => missingDraftTarget === true")

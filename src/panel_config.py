@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from copy import deepcopy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import app_paths  # noqa: E402 —— 配置落点由它决定
@@ -35,7 +36,7 @@ DEFAULTS = {
 
 def load():
     """读配置；文件不存在或坏了都退回默认值，不让面板起不来。"""
-    data = dict(DEFAULTS)
+    data = deepcopy(DEFAULTS)
     try:
         if CONFIG_PATH.is_file():
             with open(CONFIG_PATH, "r", encoding="utf-8") as fh:

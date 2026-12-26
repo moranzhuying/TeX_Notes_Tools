@@ -13,6 +13,7 @@ manager.py — 笔记工作区管理面板
 配置保存在脚本同目录的 manager.conf。
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -33,7 +34,7 @@ TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app_paths  # noqa: E402
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
-from repository_status import describe, has_git_entry, repository_candidates  # noqa: E402
+from repository_status import describe, has_git_entry, repository_candidates, repository_zones  # noqa: E402
 
 WORKSPACE = _workspace()                         # 工作区根
 
@@ -199,38 +200,7 @@ def zone_repos(zpath):
 
 
 def zones(cfg):
-    """列出所有「区域」：[(区域名, 路径), ...]
-
-    笔记区取 manager.conf 的 root；工作区下的其它目录若其子目录里有 git 仓库，
-    也算一个区域（模板区、工具区）。这样状态总览与批量提交就能覆盖整个工作区，
-    而不只是笔记区。
-    """
-    out = []
-    notes = cfg.get("root", "")
-    notes_p = Path(notes) if notes else WORKSPACE / "Learning/LaTeXNotes"
-    if notes_p.is_dir():
-        out.append(("笔记区", notes_p))
-    templates = WORKSPACE / "Learning/LaTeXTemplate"
-    if templates.is_dir():
-        out.append(("模板区", templates))
-
-    if not WORKSPACE.is_dir():
-        return out
-    for e in sorted(WORKSPACE.iterdir()):
-        if not e.is_dir() or e.name.startswith(".") or e.name.startswith("_"):
-            continue
-        if e == notes_p or e == templates:
-            continue
-        if e == app_paths.APP_DIR or e == WORKSPACE / "WorkingTools":
-            out.append(("工具区", e))
-            continue
-        try:
-            has_repo = any(sub.is_dir() and has_git_entry(sub) for sub in e.iterdir())
-        except OSError:
-            has_repo = False
-        if has_repo:
-            out.append((e.name, e))
-    return out
+    return repository_zones(WORKSPACE, cfg.get("root"), app_paths.APP_DIR)
 
 
 # ---------------------------------------------------------------- 功能
@@ -272,9 +242,15 @@ def set_root(cfg, new_root=None, account=None):
     return cfg
 
 
-def show_status(cfg):
-    print("【二】各仓库状态\n")
+def show_status(cfg, as_json=False):
     zs = zones(cfg)
+    if as_json:
+        records = [dict(describe(d), area=label, name=d.name)
+                   for label, path in zs for d in zone_repos(path)]
+        print(json.dumps({"roots": [str(path) for _, path in zs], "repositories": records},
+                         ensure_ascii=False))
+        return int(not records or any(r["dirty"] is None for r in records))
+    print("【二】各仓库状态\n")
     if not zs:
         print("  ✗ 没有找到任何区域（请先用选项 1 设置笔记根目录）。")
         return 1
@@ -299,7 +275,8 @@ def show_status(cfg):
             upstream = snapshot["upstream"] or ("无上游" if snapshot["sync_status"] == "no-upstream" else "—")
             mark = "✓" if snapshot["status"] == "clean" and snapshot["sync_status"] == "in-sync" else ""
             explanation = snapshot["diagnostic"] or mark
-            print(f"    {d.name:<34} {branch:<8} {dirty:>4} {tracking:>9}  {upstream} {explanation}")
+            fetched = snapshot.get("last_fetch") or "未知"
+            print(f"    {d.name:<34} {branch:<8} {dirty:>4} {tracking:>9}  {upstream} {explanation}  FETCH_HEAD 记录时间 {fetched}")
         total += len(rs)
         print()
 
@@ -456,6 +433,7 @@ def parse_cli(argv):
     """
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("--status", action="store_true", help="显示各仓库状态")
+    ap.add_argument("--json", action="store_true", help="输出只读仓库状态 JSON")
     ap.add_argument("--commit-all", action="store_true", help="批量本地提交，使用 --push-only 独立推送")
     ap.add_argument("--push-only", action="store_true", help="只推送、不提交")
     ap.add_argument("--msg", help="统一提交说明")
@@ -482,8 +460,8 @@ def main():
 
     # 非交互子命令：图形面板直接调，不再进交互面板
     cli = parse_cli(sys.argv[1:])
-    if cli.status:
-        return show_status(cfg)
+    if cli.status or cli.json:
+        return show_status(cfg, cli.json)
     if cli.commit_all:
         return commit_push_all(cfg, msg=cli.msg or DEFAULT_MSG,
                                only_push=cli.push_only, selection=cli.selection or "",

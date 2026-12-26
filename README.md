@@ -8,6 +8,7 @@
 ```bash
 python WorkingTools/src/launcher.py        # 命令行总面板
 python WorkingTools/src/panel_qt.py        # 图形总面板（Windows）
+WorkingTools\src\run-panel.bat             # Windows 快捷入口，旧名 run_panel.bat 仍可用
 ```
 
 也可以单独运行某个工具（在工具目录下或从工作区根目录用相对路径）：
@@ -75,7 +76,10 @@ WorkingTools/
 
 ## 环境要求
 
-- Python 3.8+；除 `video2text/`（`yt-dlp`、`faster-whisper`、`av<19`、`playwright`）与 `pdf_upright/`（`pymupdf`）外只用标准库。
+- 建书需要 Python 3.13 或更高版本。核心命令行回归已在 Python 3.13.5 和 3.14.7 下验证。单章清单、审核关联检查等部分功能也通过了 Python 3.12.14 测试。Python 3.10 和 3.11 尚未做实际运行验证。
+- Qt 面板需要 PySide6，可使用 PySide6-Essentials 提供的组件。构建可执行文件另需 PyInstaller。模板逐页比较、讲义 PDF 检查与 PDF 扶正需要 PyMuPDF。预处理器导出 Word 时调用 Pandoc。
+- `video2text/` 按功能使用 `yt-dlp`、`faster-whisper`、`av<19` 和 Playwright。
+- 工作台浏览器回归需要 Playwright 与 Edge。`tools/progress/tests/test_daily.py` 另需 Node.js 和 jsdom，隔离安装时可用 `NODE_PATH` 指向对应的 `node_modules`。
 - Windows 下推送走 SSH（`github.com` 经 `ssh.github.com:443`）；工作台的 TeXStudio 探测面向 Windows。
 - 笔记项目使用 XeLaTeX 编译；构建中文字体与宏包由工作区 TeX Live 提供。
 - 终端与文件路径需支持 UTF-8；Windows 命令行建议 `python -X utf8`。

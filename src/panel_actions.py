@@ -15,6 +15,7 @@ panel_actions.py — 工具的可视化表单（真正 GUI 化的那一层）
 """
 import os
 import codecs
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -50,20 +51,33 @@ def _clean_output(text):
     return "\n".join(out).strip()
 
 
+def _repository_records(text, fields):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    records = data.get("repositories") if isinstance(data, dict) else None
+    if not isinstance(records, list) or not all(
+            isinstance(r, dict) and fields <= r.keys() for r in records):
+        return []
+    return records
+
+
 def _parse_status_rows(text):
-    """把 manager --status 的输出拆成表行。"""
     rows = []
-    for line in text.splitlines():
-        s = line.strip()
-        if not s or s.startswith("【") or s.startswith("文件") or set(s) <= set("- "):
-            continue
-        parts = s.split(None, 4)
-        if len(parts) >= 4:
-            rows.append(parts)
+    fields = {"area", "name", "branch", "changed_count", "ahead", "behind", "upstream", "diagnostic"}
+    for r in _repository_records(text, fields):
+        count = r["changed_count"]
+        tracking = "—" if r["ahead"] is None else f"{r['ahead']}/{r['behind']}"
+        rows.append([f"{r['area']} / {r['name']}", r["branch"] or "—",
+                     "?" if count is None else str(count), tracking,
+                     r["diagnostic"] or r["upstream"] or "无上游", r.get("last_fetch") or "未知"])
     return rows
 
 
 def _status_summary(rows):
+    if not rows or any(r[2] == "?" for r in rows):
+        return "仓库状态未完整读取"
     dirty = sum(1 for r in rows if len(r) > 2 and r[2] not in ("0", "?"))
     if dirty:
         return "{} 个仓库，{} 个有未提交改动".format(len(rows), dirty)
@@ -71,20 +85,20 @@ def _status_summary(rows):
 
 
 def _parse_repo_rows(text):
-    """把 repo_check 的巡检结果拆成表行。"""
     rows = []
-    for line in text.splitlines():
-        s = line.strip()
-        if not s.startswith("["):
-            continue
-        m = re.match(r"\[(.+?)\]\s+(\S+)\s+(.+)", s)
-        if m:
-            rows.append([m.group(1), m.group(2), m.group(3)])
+    for r in _repository_records(text, {"area", "name", "issues", "notes"}):
+        if not all(isinstance(r[k], list) and all(isinstance(x, str) for x in r[k])
+                   for k in ("issues", "notes")):
+            return []
+        result = "⚠ " + " · ".join(r["issues"]) if r["issues"] else "✓ 规范检查通过"
+        rows.append([r["area"], r["name"], " · ".join([result, *r["notes"]])])
     return rows
 
 
 def _repo_summary(rows):
-    bad = [r for r in rows if "✓" not in r[2]]
+    if not rows:
+        return "未取得巡检结果"
+    bad = [r for r in rows if not r[2].startswith("✓")]
     if bad:
         return "{} 个仓库，{} 个有问题".format(len(rows), len(bad))
     return "{} 个仓库，全部通过".format(len(rows))
@@ -411,12 +425,13 @@ def _build_new_note(v):
 def _build_clean_aux(v):
     areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
              "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
-    args = ["--area", areas.get(v["area"], "all")]
+    if v["area"] not in areas:
+        raise ValueError("请选择扫描区域")
+    args = ["--area", areas[v["area"]]]
     if v["with_pdf"]:
         args.append("--with-pdf")
     if v["write"]:
-        # GUI 里点按钮本身就是确认，不勾 --yes 会卡在 input()
-        args += ["--write", "--yes"]
+        args.append("--write")
     return args
 
 
@@ -438,7 +453,7 @@ def _build_outline(v):
 def _build_repo_check(v):
     areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
              "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
-    return ["--area", areas.get(v["area"], "all")]
+    return ["--area", areas.get(v["area"], "all"), "--json"]
 
 
 def _build_check_sensitive(v):
@@ -472,7 +487,13 @@ def _build_spec_sync(v):
 
 
 def _build_pdf_upright(v):
+    if v["outdir"] and v["in_place"]:
+        raise ValueError("另存目录和就地覆盖只能选一项")
+    if not v["dry"] and not (v["outdir"] or v["in_place"]):
+        raise ValueError("请指定另存目录或明确勾选就地覆盖")
     args = [v["input"]]
+    if v["in_place"]:
+        args.append("--in-place")
     if v["recursive"]:
         args.append("-r")
     if v["outdir"]:
@@ -593,7 +614,7 @@ def _build_video2text(v):
 def _build_manager(v):
     op = v["op"]
     if op == "显示各仓库状态":
-        return ["--status"]
+        return ["--status", "--json"]
     if op == "设置笔记根目录":
         return ["--set-root", v["root"]]
     raise ValueError("提交、推送和建仓请使用命令行面板的仓库选择流程")
@@ -781,7 +802,7 @@ SPECS = {
             {"key": "dry", "label": "只预演，不写文件", "type": "check", "default": True},
             {"key": "intro", "label": "骨架里建最外层导引", "type": "check", "default": False},
             {"key": "summary", "label": "骨架里建各级小结", "type": "check", "default": False},
-            {"key": "push", "label": "建好后推送到远程", "type": "check", "default": False},
+            {"key": "push", "label": "建好后申请公开发布", "type": "check", "default": False},
         ],
         "build": _build_new_note,
         "result": {
@@ -852,7 +873,7 @@ SPECS = {
         "build": _build_manager,
         "result": {
             "kind": "table",
-            "columns": ["文件夹", "分支", "改动", "领先/落后", "远程"],
+            "columns": ["区域 / 文件夹", "分支", "改动", "领先/落后", "上游或诊断", "FETCH_HEAD 记录时间"],
             "parse": _parse_status_rows,
             "summary": _status_summary,
         },
@@ -882,15 +903,14 @@ SPECS = {
     },
     "8": {
         "title": "清理编译产物",
-        "desc": "先看清单，确认后再勾「真正删除」跑一次。删除只针对有 .tex 源的目录。",
+        "desc": "只列出同目录 .fls 记录的未跟踪产物。移到备份前会逐项列出路径，请核对后确认。",
         "fields": [
             {"key": "area", "label": "扫描区域", "type": "choice",
              "choices": ["整个工作区", "Learning/LaTeXNotes", "Learning/LaTeXTemplate", "WorkingTools"],
              "default": "Learning/LaTeXNotes"},
-            {"key": "with_pdf", "label": "连 PDF 一起删（仅同目录有同名 .tex 的）",
+            {"key": "with_pdf", "label": "包括构建记录里的 PDF",
              "type": "check", "default": False},
-            {"key": "write", "label": "真正删除（不勾只列清单）", "type": "check", "default": False,
-             "danger": True},
+            {"key": "write", "label": "移到备份（不勾只列清单）", "type": "check", "default": False},
         ],
         "build": _build_clean_aux,
         "result": {
@@ -980,7 +1000,8 @@ SPECS = {
              "placeholder": "例如 D:/某处/课件.pdf"},
             {"key": "recursive", "label": "含子目录", "type": "check", "default": True},
             {"key": "outdir", "label": "另存目录", "type": "path",
-             "placeholder": "留空则就地覆盖原文件"},
+             "placeholder": "写入时指定另存目录或勾选就地覆盖"},
+            {"key": "in_place", "label": "就地覆盖（先备份原件）", "type": "check", "default": False},
             {"key": "ccw", "label": "逆时针转正（转出来是倒立时用）", "type": "check",
              "default": False},
             {"key": "dry", "label": "预演（不真的转）", "type": "check", "default": True},
@@ -1285,6 +1306,11 @@ class FormPanel(QtWidgets.QWidget):
             summary = self.result.get("summary")
             if rows:
                 self.result_summary.setText(summary(rows) if summary else "")
+                if self.tool_id in ("8", "15"):
+                    details = [line.strip() for line in cleaned.splitlines()
+                               if line.strip().startswith(("产物备份：", "原件备份：", "完成：", "完成 ", "✗"))]
+                    if details:
+                        self.result_summary.setText("\n".join(details[:5]))
             else:
                 # 没解析出结构化行时，至少把工具的结论那句话显示出来
                 self.result_summary.setText(_fallback_summary(cleaned))
@@ -1619,17 +1645,103 @@ class FormPanel(QtWidgets.QWidget):
         qenv = QtCore.QProcessEnvironment()
         for key, value in core.child_env().items():
             qenv.insert(key, value)
+        self._approval = None
+        if self.tool_id == "8" and values["write"]:
+            self._approval = "backup"
+        elif self.tool_id == "5" and values["push"] and not values["dry"]:
+            self._approval = "publish"
+        elif self.tool_id == "15" and not values["dry"]:
+            self._approval = "replace" if values["in_place"] else "convert"
+        qenv.remove("TOOLBOX_CONFIRM")
+        if self._approval:
+            qenv.insert("TOOLBOX_CONFIRM", self._approval)
+            self._request = b""
+            self._answered = False
+            proc.readyReadStandardError.connect(self._read_request)
+        else:
+            proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         proc.setProcessEnvironment(qenv)
-        proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         _hide_console(proc)
         proc.readyReadStandardOutput.connect(self._read_output)
         proc.finished.connect(self._finished)
         proc.errorOccurred.connect(self._failed)
         self.proc = proc
         proc.start()
-        # 关掉子进程的 stdin：GUI 里没有终端可输入，任何 input() 会立刻拿到 EOF
-        # 并走各自的「取消」分支。少了这一步，需要确认的工具会一直挂着不返回。
-        proc.closeWriteChannel()
+        if not self._approval:
+            proc.closeWriteChannel()
+
+    def _read_request(self):
+        """仅从独立通道接收一次完整清单，日志截断不影响用户核对。"""
+        proc = self.proc
+        if proc is None:
+            return
+        self._request += bytes(proc.readAllStandardError())
+        while b"\n" in self._request:
+            line, self._request = self._request.split(b"\n", 1)
+            if not line.startswith(b"TOOLBOX_CONFIRM ") or self._answered:
+                self._append_output(line.decode("utf-8", "replace") + "\n")
+                continue
+            self._answered = True
+            answer = ""
+            try:
+                data = json.loads(line.split(b" ", 1)[1])
+                files = data["files"]
+                repo = data.get("repo", "")
+                if (data["action"] != self._approval or not isinstance(files, list) or not files
+                        or not all(isinstance(p, str) and p and "\n" not in p and "\r" not in p for p in files)
+                        or (self._approval == "publish" and not re.fullmatch(r"[\w.-]+/[\w.-]+", repo))
+                        or (self._approval != "publish" and (repo or not all(Path(p).is_absolute() for p in files)))):
+                    raise ValueError
+                if self._approval in ("convert", "replace"):
+                    destinations = data["destinations"]
+                    if (not isinstance(destinations, list) or len(destinations) != len(files)
+                            or not all(isinstance(p, str) and Path(p).is_absolute() and "\n" not in p
+                                       and "\r" not in p for p in destinations)):
+                        raise ValueError
+                    files = [f"{src} → {dst}" for src, dst in zip(files, destinations)]
+                if not self._stopping:
+                    answer = self._ask_approval(files, repo)
+            except (ValueError, TypeError, KeyError):
+                self._append_output("确认清单无效，操作取消。\n")
+            finally:
+                if self.proc is proc:
+                    proc.write((answer + "\n").encode("utf-8"))
+                    proc.closeWriteChannel()
+
+    def _ask_approval(self, files, repo):
+        dialog = QtWidgets.QDialog(self)
+        operation = "公开发布" if repo else {"convert": "另存 PDF", "replace": "就地覆盖 PDF"}.get(
+            self._approval, "移到备份")
+        dialog.setWindowTitle("确认" + operation)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        prompt = (f"本地仓库已建好。要公开以下 {len(files)} 个文件，请输入 {repo}"
+                  if repo else f"将以下 {len(files)} 个文件移至 .workbuddy/backup/clean-aux/")
+        if self._approval in ("convert", "replace"):
+            prompt = f"{operation}，请核对以下 {len(files)} 组源文件与目标路径"
+        layout.addWidget(QtWidgets.QLabel(prompt))
+        listing = QtWidgets.QPlainTextEdit()
+        listing.setReadOnly(True)
+        listing.setPlainText("\n".join(files))
+        layout.addWidget(listing)
+        entry = QtWidgets.QLineEdit(dialog)
+        layout.addWidget(entry)
+        entry.setVisible(bool(repo))
+        buttons = QtWidgets.QDialogButtonBox()
+        accept = buttons.addButton(operation, QtWidgets.QDialogButtonBox.AcceptRole)
+        cancel = buttons.addButton("取消", QtWidgets.QDialogButtonBox.RejectRole)
+        accept.setAutoDefault(False)
+        cancel.setDefault(True)
+        if repo:
+            accept.setEnabled(False)
+            entry.textChanged.connect(lambda text: accept.setEnabled(text == repo))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(_px(720), _px(420))
+        approved = dialog.exec() == QtWidgets.QDialog.Accepted
+        answer = (entry.text() if repo else "y") if approved else ""
+        dialog.deleteLater()
+        return answer
 
     def _confirm_dangerous(self, values):
         """勾了危险选项时先问一句。用户返回 False 就取消。
@@ -1689,6 +1801,9 @@ class FormPanel(QtWidgets.QWidget):
         self._show_result(prefix + self._buffer)
 
     def _finished(self, code, status):
+        if self._approval and self._request:
+            self._append_output(self._request.decode("utf-8", "replace"))
+            self._request = b""
         self._read_output()
         self._append_output(self._decoder.decode(b"", final=True))
         self._flush_result()
@@ -1696,6 +1811,12 @@ class FormPanel(QtWidgets.QWidget):
             message = "已中止"
         elif status != QtCore.QProcess.ExitStatus.NormalExit:
             message = "子进程异常退出"
+        elif self._approval == "backup" and code == 3:
+            message = "已取消移到备份"
+        elif self._approval in ("convert", "replace") and code == 3:
+            message = "已取消 PDF 转正"
+        elif self._approval == "publish" and code == 2 and self._answered:
+            message = "已建本地仓库，已取消公开发布"
         elif code:
             message = "执行失败（退出码 {}）".format(code)
         else:

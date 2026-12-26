@@ -72,6 +72,9 @@ def _bind_console():
     2. **自己开控制台**：双击 exe、没有管道时，AllocConsole 后绑 CONOUT$/CONIN$。
        注意 `CREATE_NEW_CONSOLE` 对 GUI 子系统程序无效，不能指望它。
     """
+    if sys.stderr is None and os.environ.get("TOOLBOX_CONFIRM"):
+        # Qt 独立读取确认清单。无法接管管道时退出，避免在 input 等待。
+        sys.stderr = open(2, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
     if sys.stdout is not None and sys.stdin is not None:
         _dbg("bind: 标准流已就绪，跳过")
         return

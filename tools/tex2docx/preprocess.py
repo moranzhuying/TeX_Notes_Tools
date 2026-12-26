@@ -228,19 +228,26 @@ def drop_noise(text):
     return text, n + k3 + k4
 
 
-def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None):
+def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None, sources=None):
     """递归展开 \\input / \\include，路径以主文件目录为基准（同 LaTeX）。"""
     seen = seen if seen is not None else set()
     missing = missing if missing is not None else []
     root = root or os.path.dirname(os.path.abspath(main_path))
-    text = open(main_path, encoding="utf-8").read()
+    if sources is not None:
+        sources.add(main_path)
+    with open(main_path, encoding="utf-8") as source:
+        text = source.read()
 
     def repl(m):
+        if m.group("literal") is not None:
+            return m.group()
         target = m.group(1).strip()
         if not target.lower().endswith(".tex"):
             target += ".tex"
         path = os.path.normpath(os.path.join(root, target))
-        if not os.path.exists(path):
+        if sources is not None:
+            sources.add(path)
+        if target.startswith("\\") or not os.path.isfile(path):
             missing.append(("missing", target))
             print(f"  [跳过] 找不到 {target}", file=sys.stderr)
             return ""
@@ -250,13 +257,21 @@ def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None):
             return ""
         seen.add(path)
         try:
-            flattened, _ = flatten_inputs(path, root, depth + 1, seen, missing)
+            flattened, _ = flatten_inputs(path, root, depth + 1, seen, missing, sources)
             return flattened
         finally:
             # 用递归栈语义：返回后解除标记，兄弟节点重复 \input 同一文件是合法复用，不该被丢弃
             seen.discard(path)
 
-    return re.sub(r"\\(?:input|include)\{([^}]*)\}", repl, text), missing
+    # Consume escaped percent signs and comments before scanning their contents.
+    return re.sub(r"\\(?:input|include)\s*\{([^}]*)\}|(?P<literal>\\[%\\]|%[^\n]*)",
+                  repl, text), missing
+
+
+def same_target(a, b):
+    if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
+        return True
+    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
 
 
 def strip_preamble(text):
@@ -273,6 +288,7 @@ def main():
     ap.add_argument("--sty", help="符号/环境定义文件（默认读同目录 preamble/*.tex，回落 structure.sty）")
     ap.add_argument("--pandoc", metavar="DOCX", help="预处理后直接跑 pandoc 出 docx")
     ap.add_argument("--reference-doc", help="套用 Word 模板样式")
+    ap.add_argument("--preview", action="store_true", help="仅预览展开结果，标明缺项，不写文件或调用 pandoc")
     args = ap.parse_args()
 
     base = os.path.dirname(os.path.abspath(args.tex))
@@ -291,7 +307,8 @@ def main():
     thm_envs, box_envs = {}, {}
     if sty_paths:
         for sty_path in sty_paths:
-            sty_text = open(sty_path, encoding="utf-8").read()
+            with open(sty_path, encoding="utf-8") as source:
+                sty_text = source.read()
             md, sk = parse_macros(sty_text)
             te, be = collect_envs(sty_text)
             macro_defs.update(md)
@@ -304,7 +321,15 @@ def main():
     else:
         print(f"[警告] 没找到 preamble/*.tex 或 {base}/structure.sty，跳过宏展开与定理转换", file=sys.stderr)
 
-    flattened, missing_inputs = flatten_inputs(args.tex)
+    sources = set(sty_paths)
+    if args.reference_doc:
+        sources.add(args.reference_doc)
+    flattened, missing_inputs = flatten_inputs(args.tex, sources=sources)
+    if args.preview:
+        for reason, target in missing_inputs:
+            print(f"[预览缺项] {reason}: {target}", file=sys.stderr)
+        print(flattened)
+        return int(bool(missing_inputs))
     if missing_inputs:
         print(f"[中止] 输入展开不完整：{len(missing_inputs)} 项。请补齐输入后重试。", file=sys.stderr)
         return 1
@@ -320,9 +345,13 @@ def main():
 
     out = args.output or os.path.join(
         base, re.sub(r"\.tex$", "", os.path.basename(args.tex)) + "_flat.tex")
-    if os.path.realpath(out) == os.path.realpath(args.tex):
-        print("[中止] 输出不能覆盖输入主文件。", file=sys.stderr)
-        return 1
+    for destination in (out, args.pandoc):
+        if destination is None:
+            continue
+        if any(same_target(destination, source) for source in sources):
+            print("[中止] 输出不能覆盖输入文件。", file=sys.stderr)
+            return 1
+        sources.add(destination)
     with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 

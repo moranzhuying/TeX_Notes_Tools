@@ -1,5 +1,7 @@
 """Offline input expansion checks for LaTeX to Word preprocessing."""
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -33,10 +35,44 @@ class Preprocess(unittest.TestCase):
         self.assertEqual(text, "leftright")
         self.assertEqual(missing, [("missing", "missing.tex")])
 
-    def test_output_same_as_input_is_rejected_by_cli_logic(self):
+    def cli(self, *args):
+        return subprocess.run([sys.executable, "-X", "utf8", "-W", "error::ResourceWarning",
+                               SCRIPT, "main.tex", *args], cwd=self.root,
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def test_output_cannot_replace_sources(self):
         main = self.root / "main.tex"
-        main.write_text(r"body", encoding="utf-8")
-        self.assertEqual(main.resolve(), main.resolve())
+        main.write_text(r"before\input{part}after", encoding="utf-8", newline="")
+        part = self.root / "part.tex"
+        part.write_bytes(b"part")
+        (self.root / "alias.tex").hardlink_to(part)
+        (self.root / "structure.sty").write_bytes(b"% style")
+        original = {p: p.read_bytes() for p in self.root.iterdir()}
+        for target in original:
+            for flag in ("-o", "--pandoc"):
+                with self.subTest(target=target, flag=flag):
+                    result = self.cli(flag, target)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("输出不能覆盖", result.stderr)
+                    self.assertNotIn("ResourceWarning", result.stderr)
+                    self.assertEqual(original, {p: p.read_bytes() for p in self.root.iterdir()})
+        self.assertIn("输出不能覆盖", self.cli("--pandoc", "main_flat.tex").stderr)
+
+    def test_comment_and_escaped_percent(self):
+        (self.root / "main.tex").write_bytes(br"% \input{absent}" + b"\n" + br"\% \input {part}")
+        (self.root / "part.tex").write_bytes(b"expanded")
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"expanded", (self.root / "main_flat.tex").read_bytes())
+
+    def test_incomplete_preview_lists_all_skips_without_export(self):
+        (self.root / "main.tex").write_bytes(br"\input{main}\input{\Root/file}")
+        for args in ((), ("--preview", "--pandoc", "x.docx")):
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual([p.name for p in self.root.iterdir()], ["main.tex"])
+        self.assertIn("cycle-or-depth", result.stderr)
+        self.assertIn(r"\Root/file", result.stderr)
 
 
 if __name__ == "__main__":

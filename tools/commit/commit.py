@@ -92,13 +92,13 @@ LINT_HELP = """提交信息格式（Conventional Commits 1.0.0）：
   应急可用 --no-lint 跳过校验。"""
 
 
-def git(args):
+def git(args, *, errors="replace"):
     """执行 git 命令，返回 (是否成功, 标准输出, 标准错误)。"""
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace",
-                           creationflags=NO_WINDOW)
-        return r.returncode == 0, r.stdout.strip(), r.stderr.strip()
+        r = subprocess.run(["git"] + args, capture_output=True, creationflags=NO_WINDOW)
+        out = r.stdout.decode("utf-8", errors).strip()
+        err = r.stderr.decode("utf-8", errors).strip()
+        return r.returncode == 0, out, err
     except FileNotFoundError:
         # 与 manager.run() / git_setup 一致：命令缺失时给中文提示，不抛栈
         return False, "", "未找到命令：git"
@@ -149,9 +149,7 @@ def lint_message(msg):
 # 提交前把关：将要提交的新增内容里若出现本机路径或工作区专有词，直接中止提交。
 # 目的是让"别把本机信息推到公开仓库"从"靠记性"变成"靠机制"。
 #
-# 内置模式只放"任何机器上都算本机特征"的通用形态；具体到这台机器的词
-# （用户名、工作区目录名、笔记名等）请写进 .sensitive-words.txt ——
-# 那样既能覆盖，又不会让本文件自身变成新的泄露源。
+# 内置模式只放通用路径形态，本机词表交由项目扫描器处理。
 
 SENSITIVE_PATTERNS = (
     (r"[A-Za-z]:\\+Users\\+[^\\\s\"'）)，。]+", "Windows 用户目录路径"),
@@ -171,8 +169,13 @@ def sensitive_scanner():
 def scan_sensitive(revisions=None):
     """通过项目扫描器检查暂存区新增文本。失败时禁止继续。"""
     mode = ["diff", "--cached"] if revisions is None else ["log", "-p", "-m", revisions]
-    ok, out, _ = git(["-c", "core.quotepath=false", *mode,
-                      "--no-ext-diff", "--no-textconv", "--unified=0"])
+    try:
+        ok, out, _ = git(["-c", "core.quotepath=false", *mode,
+                          "--no-color", "--no-relative", "--no-ext-diff", "--no-textconv", "--unified=0",
+                          "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= "],
+                         errors="strict")
+    except UnicodeError as exc:
+        raise ValueError("无法按 UTF-8 读取待发布的差异，操作已停止。") from exc
     if not ok:
         raise ValueError("无法读取待发布的差异，操作已停止。")
     additions = []
@@ -184,27 +187,38 @@ def scan_sensitive(revisions=None):
             in_hunk = True
         elif in_hunk and line.startswith("+"):
             additions.append(line[1:])
-    if not additions:
-        return 0, 0
+    return scan_sensitive_lines(additions)
+
+
+def scan_sensitive_lines(lines):
+    """检查调用者所选的文本行，只返回两类命中计数。"""
+    lines = list(lines)
     table = Path(os.environ.get("SENSITIVE_TABLE_DIR") or Path.home() / ".workbuddy/sensitive").expanduser()
     if not (table / "words.txt").is_file():
         raise ValueError("没有可用词表，操作已停止。")
     try:
+        script = str(sensitive_scanner())
+        command = ([sys.executable, "--exec", script, "--"] if getattr(sys, "frozen", False)
+                   else [sys.executable, "-X", "utf8", "-B", script])
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", str(sensitive_scanner()), "--table-dir",
-             str(table), "--stdin", "--json"],
-            input="\n".join(additions), capture_output=True, encoding="utf-8",
+            [*command, "--table-dir", str(table.resolve()), "--stdin", "--json"],
+            input="\n".join(lines).encode("utf-8"), capture_output=True,
             creationflags=NO_WINDOW, timeout=30,
         )
         report = json.loads(result.stdout)
-        if not isinstance(report, dict) or not isinstance(report.get("a"), list):
+        if not isinstance(report, dict):
             raise ValueError
-        if result.returncode not in (0, 1) or bool(report["a"]) != bool(result.returncode):
+        for key in ("a", "b", "crossline"):
+            matches = report.get(key)
+            if not isinstance(matches, list) or not all(isinstance(item, str) for item in matches):
+                raise ValueError
+        clean = not report["a"]
+        if report.get("ok") is not clean or result.returncode != (0 if clean else 1):
             raise ValueError
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise ValueError("项目敏感信息扫描器未返回有效结果，操作已停止。") from exc
     pattern_count = 0
-    for line in additions:
+    for line in lines:
         if any(re.search(pattern, line) for pattern, _ in SENSITIVE_PATTERNS):
             pattern_count += 1
     return len(report["a"]), pattern_count

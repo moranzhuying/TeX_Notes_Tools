@@ -1,53 +1,38 @@
 #!/bin/sh
 # 提交前把关：拦截本机信息（用户名 / 本机路径 / 专有词）
 #
-# 由工具仓库的 check_sensitive/check_sensitive.py 提供。本钩子不含任何本机绝对路径，
-# 靠「相对位置 + 向上查找」找脚本，所以工具目录改名、笔记挪进 Learning/ 都不用重装：
-#   1) 仓库根目录下或一级/两级子目录里摆着 check_sensitive.py
-#   2) 从仓库根开始逐级向上，找 <祖先>/WorkingTools/tools/check_sensitive/check_sensitive.py
-#      （兼容旧目录名 <祖先>/Tools/tools/… 与 <祖先>/Tools/…）
-# 词表来自沿途的 .sensitive-words.txt（脚本会逐级向上收集合并）。
+# 沿仓库祖先目录查找工具仓中的固定入口。暂存区新增文本由项目扫描器检查。
 #
 # 装法（每个仓库一次）：
 #   cp WorkingTools/tools/check_sensitive/pre-commit <仓库>/.git/hooks/pre-commit
 #   chmod +x <仓库>/.git/hooks/pre-commit
-# 卸载：删掉该文件即可。临时跳过单次检查：git commit --no-verify
 
-REPO=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+fail() {
+    printf '%s\n' "[中止] $1" >&2
+    exit 2
+}
 
-SCRIPT=""
-for CAND in "$REPO/check_sensitive.py" \
-            "$REPO"/*/check_sensitive.py \
-            "$REPO"/*/*/check_sensitive.py; do
-    if [ -f "$CAND" ]; then
-        SCRIPT="$CAND"
-        break
-    fi
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail '无法确认 Git 仓库。'
+[ -n "$ROOT" ] && cd "$ROOT" || fail '无法进入 Git 仓库。'
+
+while [ -n "$ROOT" ]; do
+    for TOOL_ROOT in "$ROOT/WorkingTools/tools" "$ROOT/Tools/tools" "$ROOT/Tools"; do
+        SCRIPT="$TOOL_ROOT/check_sensitive/check_sensitive.py"
+        if [ -f "$SCRIPT" ] && [ -f "$TOOL_ROOT/commit/commit.py" ] && [ -f "$TOOL_ROOT/sensitive_scan/scan.py" ]; then
+            if command -v python >/dev/null 2>&1; then
+                exec python -X utf8 -B "$SCRIPT"
+            elif command -v py >/dev/null 2>&1; then
+                exec py -3 -X utf8 -B "$SCRIPT"
+            fi
+            fail '未找到可用的 Python。'
+        fi
+    done
+    case "$ROOT" in
+        /|[A-Za-z]:) break ;;
+    esac
+    PARENT=${ROOT%/*}
+    [ "$PARENT" = "$ROOT" ] && break
+    ROOT=${PARENT:-/}
 done
 
-if [ -z "$SCRIPT" ]; then
-    ROOT="$REPO"
-    while [ -n "$ROOT" ]; do
-        for CAND in "$ROOT/WorkingTools/tools/check_sensitive/check_sensitive.py" \
-                    "$ROOT/Tools/tools/check_sensitive/check_sensitive.py" \
-                    "$ROOT/Tools/check_sensitive/check_sensitive.py"; do
-            if [ -f "$CAND" ]; then
-                SCRIPT="$CAND"
-                break 2
-            fi
-        done
-        PARENT=$(dirname "$ROOT")
-        [ "$PARENT" = "$ROOT" ] && break
-        ROOT="$PARENT"
-    done
-fi
-
-# 找不到脚本就放行 —— 绝不让检查本身阻断提交
-[ -z "$SCRIPT" ] && exit 0
-
-if command -v python >/dev/null 2>&1; then
-    python "$SCRIPT" || exit 1
-elif command -v py >/dev/null 2>&1; then
-    py -3 "$SCRIPT" || exit 1
-fi
-exit 0
+fail '未找到提交检查脚本及项目扫描器。'

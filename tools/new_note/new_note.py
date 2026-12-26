@@ -7,8 +7,7 @@ new_note.py — 从模板创建一本新笔记
 `Content/` 骨架 → `git init` → 装提交前钩子 → 首次提交 →（可选）建远程并推送。
 
 `git init` 之后会自动把 `check_sensitive/pre-commit` 装进新仓库，把「提交前本机信息扫描」
-一并带过去，不必事后手工补装。钩子靠相对路径 + 通配查找 `check_sensitive.py`，
-找不到时放行，不阻断提交。
+一并带过去。钩子沿仓库祖先目录查找项目检查入口，扫描未完成时中止提交。
 
 **不带参数运行会进入交互式引导**（推荐，从总面板进来就是这条路）：依次询问笔记名、
 模板、是否建远程、大纲 md 文件，然后给出确认预览。
@@ -147,6 +146,7 @@ section`、3 层→`chapter, section, subsection`、4 层及以上→`part` 起�
 - `--materials <笔记>` 对已有笔记补骨架（每目 `images/`、每节 `review.md`、重生成 Content.md），
   不新建 `record.md` —— 没有台账就不知道 TeX 路径，补了会把编号与正文绑错。
 """
+import json
 import os
 import re
 import shutil
@@ -1193,25 +1193,35 @@ def copy_item(src, dst, dry, skip_test_dirs=False):
 def install_hook(target, dry):
     """把提交前扫描钩子装进新仓库的 `.git/hooks/`。
 
-    钩子本身是纯 sh 脚本，靠相对路径 + 通配查找 `check_sensitive/check_sensitive.py`，
+    钩子本身是纯 sh 脚本，沿仓库祖先目录查找项目扫描入口，
     不含任何本机路径，所以可以直接复制过去。
 
     返回 (ok, 说明)。安装失败时停止首次提交和远端发布。
     """
-    dst = target / ".git" / "hooks" / "pre-commit"
     if not HOOK_SRC.is_file():
-        return False, f"未找到钩子源文件，跳过：{HOOK_SRC}"
+        return False, "未找到钩子源文件。"
     if dry:
         return True, ".git/hooks/pre-commit（提交前本机信息扫描）"
     try:
+        dst = target.resolve() / ".git" / "hooks" / "pre-commit"
+        ok, configured, _ = sh(["git", "rev-parse", "--path-format=absolute", "--git-path",
+                                "hooks/pre-commit"], cwd=str(target))
+        actual = Path(configured)
+        if not ok or not actual.is_absolute():
+            return False, "无法核对 Git 生效的钩子路径。"
+        if actual.resolve() != dst or dst.resolve() != dst:
+            return False, "Git 生效的钩子路径不是新仓库默认路径，请核对 core.hooksPath。"
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(HOOK_SRC, dst)
+        template = HOOK_SRC.read_bytes()
         try:
-            os.chmod(dst, 0o755)      # Windows 上近乎空操作，POSIX 上必需
-        except OSError:
-            pass
-    except OSError as e:
-        return False, f"安装失败：{e}"
+            with dst.open("xb") as hook:
+                hook.write(template)
+        except FileExistsError:
+            if dst.is_symlink() or not dst.is_file() or dst.read_bytes() != template:
+                return False, "已有 pre-commit 与当前模板不同，已保留。"
+        os.chmod(dst, 0o755)      # Windows 上近乎空操作，POSIX 上必需
+    except (OSError, RuntimeError):
+        return False, "无法读取、写入或启用新仓库的 pre-commit。"
     return True, ".git/hooks/pre-commit（提交前本机信息扫描）"
 
 
@@ -1742,42 +1752,64 @@ def run(name, template, target, do_push, tree, levels, dry,
     target.rename(destination)
     target = destination
     if do_push:
-        print("\n创建远程仓库：")
-        account = read_conf(MANAGER_CONF).get("account", "")
-        if not account:
-            print("  ✗ manager.conf 未配置 account，无法拼出远程地址。")
-            print("  本地仓库已就绪，可在网页建库后手工 git remote add。")
-            return 1
-        ok, files, _ = sh(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=str(target))
-        if not ok or not files.strip():
-            print("  无法核实待发布文件，已停止。")
-            return 1
-        print(files)
-        repo = f"{account}/{name}"
-        try:
-            if input(f"公开发布以上文件须输入 {repo}，回车仅保留本地：").strip() != repo:
-                return 2
-        except (EOFError, KeyboardInterrupt):
-            return 2
-        ok, out, err = sh(["gh", "repo", "create", repo, "--public",
-                           "--description", f"{name} 自学笔记（LaTeX 源码）"])
-        if not ok:
-            print(f"  ✗ 创建失败：{err}")
-            print("  本地仓库已就绪，可稍后手动推送。")
-            return 1
-        print(f"  {out}")
-        add_ok, _, add_err = sh(["git", "remote", "add", "origin",
-                                 f"git@github.com:{account}/{name}.git"], cwd=str(target))
-        if add_ok:
-            ok, _, err = sh(["git", "push", "-u", "origin", "master"], cwd=str(target))
-        else:
-            ok, err = False, add_err
-        print("  ✓ 已推送" if ok else f"  ✗ 推送失败：{err}")
-        if not ok:
-            return 1
+        status = publish_note(target, name)
+        if status:
+            return status
 
     print(f"\n完成：{target}")
     return 0
+
+
+def publish_note(target, name):
+    """只推送核对清单时的提交。"""
+    print("\n创建远程仓库：")
+    account = read_conf(MANAGER_CONF).get("account", "")
+    if not account:
+        print("  ✗ manager.conf 未配置 account，无法拼出远程地址。")
+        print("  本地仓库已就绪，可在网页建库后手工 git remote add。")
+        return 1
+    ok, revision, _ = sh(["git", "rev-parse", "--verify", "HEAD"], cwd=str(target))
+    if not ok or not revision:
+        print("  无法核实待发布提交，已停止。")
+        return 1
+    ok, files, _ = sh(["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", revision], cwd=str(target))
+    if not ok or not files.strip():
+        print("  无法核实待发布文件，已停止。")
+        return 1
+    print(files)
+    repo = f"{account}/{name}"
+    if os.environ.get("TOOLBOX_CONFIRM") == "publish":
+        print("TOOLBOX_CONFIRM " + json.dumps({"action": "publish", "repo": repo,
+              "files": files.split("\n")}), file=sys.stderr, flush=True)
+    try:
+        if input(f"公开发布以上文件须输入 {repo}，回车仅保留本地：").strip() != repo:
+            return 2
+    except (EOFError, KeyboardInterrupt):
+        return 2
+    ok, current, _ = sh(["git", "rev-parse", "--verify", "master"], cwd=str(target))
+    if not ok or current != revision:
+        print("  本地提交已变化，取消公开发布。")
+        return 1
+    ok, out, err = sh(["gh", "repo", "create", repo, "--public",
+                       "--description", f"{name} 自学笔记（LaTeX 源码）"])
+    if not ok:
+        print(f"  ✗ 创建失败：{err}")
+        print("  本地仓库已就绪，可稍后手动推送。")
+        return 1
+    print(f"  {out}")
+    add_ok, _, add_err = sh(["git", "remote", "add", "origin",
+                             f"git@github.com:{account}/{name}.git"], cwd=str(target))
+    if add_ok:
+        ok, _, err = sh(["git", "push", "origin", f"{revision}:refs/heads/master"], cwd=str(target))
+        if ok:
+            ok, _, err = sh(["git", "branch", "--set-upstream-to=origin/master", "master"], cwd=str(target))
+            if not ok:
+                print(f"  已推送，上游设置失败：{err}")
+                return 1
+    else:
+        ok, err = False, add_err
+    print("  ✓ 已推送" if ok else f"  ✗ 推送失败：{err}")
+    return 0 if ok else 1
 
 
 def read_abbr(note):
