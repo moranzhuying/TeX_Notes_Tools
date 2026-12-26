@@ -93,3 +93,10 @@ python new_note.py --materials Integral_Theory             # 再补
 `body.md` / `proof.md` 默认不补（有的书按写作流程第一次落盘时才建），要补加 `--drafts`。
 
 不含 `Source.md` 的模板保持原层级流程。本功能不迁移已有笔记，不删除既有正文；历史材料后补。
+
+## 复核大纲与台账往返
+
+从工作区根目录运行 `python -X utf8 -B WorkingTools/tools/new_note/roundtrip_check.py -v`。
+也可在 `-v` 前给书名。默认打印逐书摘要，`-v` 列出各类全部明细。若导出为
+`1_X.tex`、实际唯一入口为 `1_X/index.tex`，记作目录型目。有效的节或附录级
+台账和有标记的原书附录栏目占位单列。实际路径冲突、缺文件、缺台账或意外台账返回 1。

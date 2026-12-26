@@ -6,12 +6,8 @@
 再按同一份大纲算一遍资料编号（`materials.entries_from_outline`），与仓库里现有的
 `Materials/*/record.md` 逐条比对。比对的是编号与 TeX 路径，不看标题文字。
 
-三类差异的含义：
-
-    台账多 S##      已有节级 record.md（规范允许、默认不建），不是缺件
-    路径不同        书写成了「目即目录」（`…/1_X/index.tex`），导出按「目即文件」记
-    编号全错位      Content 的层级语义与 Materials 编号本来就不同源（如按「编-章」
-                    组织的书），属于该书自身的历史差异，不能靠工具猜
+导出路径为 …/1_X.tex、实际唯一入口为 …/1_X/index.tex 时，单列为目录型目。
+有效的独立节级/附录级记录及有标记的原书栏目占位单列，其余差异使检查失败。
 
 用法：
     python roundtrip_check.py             # 全部书，只打汇总
@@ -19,9 +15,10 @@
 """
 import contextlib
 import io
+import re
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 TOOL_DIR = Path(__file__).resolve().parent
 TOOLS_DIR = TOOL_DIR.parent
@@ -33,6 +30,9 @@ from app_paths import workspace as _workspace  # noqa: E402
 import new_note as nn                          # noqa: E402
 import materials as mt                         # noqa: E402
 import outline_tool as ot                      # noqa: E402
+
+CONTAINER_CODE = re.compile(r"(?:C\d{2}/[SA]|A)\d{2}")
+SOURCE_ONLY_APPENDIX = "（无，原书附录类栏目，不进 Content）"
 
 
 def check_book(book):
@@ -61,6 +61,56 @@ def _write_temp(name, text):
     return p
 
 
+def report_book(book, comparison, verbose):
+    """输出分项结论。返回本书是否存在结构错误。"""
+    got, have, same, diff, missing, extra = comparison
+    variants = []
+    mismatches = []
+    for code, outline, ledger in diff:
+        if (outline.endswith(".tex") and ledger == outline[:-4] + "/index.tex"
+                and (book / ledger).is_file() and not (book / outline).exists()):
+            variants.append((code, outline, ledger))
+        else:
+            mismatches.append((code, outline, ledger))
+
+    containers = []
+    source_only = []
+    unexpected = []
+    for code in extra:
+        tex = have[code]
+        path = PurePosixPath(tex)
+        if not CONTAINER_CODE.fullmatch(code):
+            unexpected.append(code)
+        elif code.split("/")[-1].startswith("A") and tex == SOURCE_ONLY_APPENDIX:
+            source_only.append(code)
+        elif (path.parts[:1] == ("Content",) and ".." not in path.parts
+              and path.name == "index.tex" and (book / path).is_file()):
+            containers.append(code)
+        else:
+            unexpected.append(code)
+
+    absent = [code for code in same if not (book / got[code]).is_file()]
+    print(f"{book.name}：编号 {len(got)} / 台账 {len(have)}；"
+          f"同路径存在 {len(same) - len(absent)}，目录型目 {len(variants)}，"
+          f"节或附录级台账 {len(containers)}，原书栏目占位 {len(source_only)}；"
+          f"路径不同 {len(mismatches)}，同路径缺文件 {len(absent)}，"
+          f"无对应台账 {len(missing)}，意外台账 {len(unexpected)}")
+    if verbose:
+        for label, entries in (("目录型入口", variants), ("路径不同", mismatches)):
+            for code, outline, ledger in entries:
+                print(f"    [{label}] {code}\n      导出 {outline}\n      台账 {ledger}")
+        for label, entries, paths in (
+            ("同路径缺文件", absent, got),
+            ("无对应台账", missing, got),
+            ("节或附录级台账", containers, have),
+            ("原书栏目占位", source_only, have),
+            ("意外台账", unexpected, have),
+        ):
+            for code in entries:
+                print(f"    [{label}] {code}（{paths[code]}）")
+    return bool(missing or unexpected or absent or mismatches or not (got or have))
+
+
 def main(argv):
     verbose = "-v" in argv or "--verbose" in argv
     only = [a for a in argv if not a.startswith("-")]
@@ -77,29 +127,13 @@ def main(argv):
             continue
         checked.add(book.name)
         try:
-            got, have, same, diff, missing, extra = check_book(book)
+            comparison = check_book(book)
         except Exception as e:                       # noqa: BLE001 一本书失败不该拖垮全批
             print(f"{book.name}: 导出失败 {type(e).__name__}: {e}")
             bad += 1
             continue
-        flag = "" if not missing else f"  ← 导出多出 {len(missing)} 条"
-        variants = [k for k, a, b in diff if a.endswith(".tex") and b == a[:-4] + "/index.tex"
-                    and (book / b).is_file() and not (book / a).exists()]
-        extra_items = [k for k in extra if "/N" in k]
-        absent = [k for k in same if not (book / got[k]).is_file()]
-        if missing or extra_items or absent or len(variants) != len(diff) or not (got or have):
+        if report_book(book, comparison, verbose):
             bad += 1
-        print(f"{book.name}：编号 {len(got)} / 台账 {len(have)}；"
-              f"一致 {len(same)}，路径不同 {len(diff)}，台账多 {len(extra)}"
-              f"（其中目级 {len(extra_items)}），目录型目 {len(variants)}，同路径缺文件 {len(absent)}{flag}")
-        if not verbose:
-            continue
-        for k, a, b in diff[:5]:
-            print(f"    ≠ {k}\n      导出 {a}\n      台账 {b}")
-        for k in missing[:5]:
-            print(f"    - {k}（导出有 {got[k]}，台账无）")
-        for k in extra[:5]:
-            print(f"    + {k}（台账有 {have[k]}，导出无）")
     unknown = sorted(set(only) - checked)
     if unknown or not checked:
         print("未检查到指定笔记：" + "、".join(unknown or ["无可检查笔记"]))
