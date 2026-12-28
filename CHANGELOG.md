@@ -2,6 +2,13 @@
 
 本文件记录对本项目有意义的变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
+## [2026-12-28]
+
+### 变更
+
+- 六个面板工具目录改为 kebab-case：`clean-aux`、`doc-hygiene`、`git-setup`、`pdf-upright`、`repo-check`、`watch-notes`，旧目录保留兼容转发入口
+
+
 ## [2026-12-24]
 
 ### 新增
