@@ -47,7 +47,7 @@ tools/video2text/_data/
 # 本机配置（*.conf 已在上面统一排除，这里只作显式声明）
 tools/video2text/video2text.conf
 
-# ===== watch_notes 运行时数据（状态 / 日志 / 实例锁） =====
+# ===== watch_notes 运行时数据（状态 / 日志 / 实例锁；数据目录标识保留原工具名） =====
 tools/watch_notes/_state/
 tools/watch_notes/_logs/
 

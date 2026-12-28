@@ -9,11 +9,11 @@ CHANGELOG。它管两件事：把失效引用修到能解析，把不合规的�
 ## 用法
 
 ```
-python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py                  # 只检查
-python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --fix            # 检查并修复
-python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --watch --fix    # 常驻，改动即处理
-python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --menu           # 交互菜单
-python -X utf8 WorkingTools/tools/doc_hygiene/doc_hygiene.py --self-test      # 自检
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py                  # 只检查
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --fix            # 检查并修复
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --watch --fix    # 常驻，改动即处理
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --menu           # 交互菜单
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --self-test      # 自检
 ```
 
 面板选项 19 进入菜单，三档：只检查、检查并修复、常驻监听。常驻模式每 `--interval` 秒

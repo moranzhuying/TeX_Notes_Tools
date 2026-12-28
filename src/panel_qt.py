@@ -158,7 +158,7 @@ def exec_tool(argv):
 
     _bind_console()
 
-    # 先洗掉 PyInstaller 注入的环境：目标脚本可能再派生解释器（pdf_upright、
+    # 先洗掉 PyInstaller 注入的环境：目标脚本可能再派生解释器（pdf-upright、
     # video2text 都会），那些子进程若继承了 _MEIPASS 的 PATH，会去加载 exe
     # 解包目录里的 python313.dll，然后静默挂死。
     try:

@@ -17,8 +17,8 @@ WORKSPACE = TOOLS.parents[1]
 TOKEN = "fictional-private-marker"
 
 
-def load_tool(name):
-    spec = importlib.util.spec_from_file_location(name, TOOLS / name / (name + ".py"))
+def load_tool(name, folder=None):
+    spec = importlib.util.spec_from_file_location(name, TOOLS / (folder or name) / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -33,7 +33,7 @@ class GitSafety(unittest.TestCase):
         cls.table = cls.root / "sensitive"
         cls.table.mkdir()
         (cls.table / "words.txt").write_text(f"# @level A\n{TOKEN}\n", encoding="utf-8", newline="")
-        cls.watch = load_tool("watch_notes")
+        cls.watch = load_tool("watch_notes", "watch-notes")
         cls.manager = load_tool("manager")
         cls.symbols = load_tool("symbols")
         print(f"Isolated test data at {cls.root}")

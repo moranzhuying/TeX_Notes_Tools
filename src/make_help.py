@@ -277,7 +277,7 @@ add(
     title="1. 设置 git 基本信息",
     lead="检测 git / ssh 环境、配置提交身份、配好 GitHub 的 SSH 通道。三件事都只在换机器或首次配置时做一次。",
     entry="核心工具 → 卡片「设置 git 基本信息」→ 选操作 → 执行",
-    cli="python tools/git_setup/git_setup.py",
+    cli="python tools/git-setup/git_setup.py",
     image="tool-01.png",
     caption="操作下拉切换三件事；结果以「项目 / 值」两列表格出来。",
     when=[
@@ -300,9 +300,9 @@ add(
         ("写 ssh config 的 443 端口", "把 <code>github.com</code> 指到 <code>ssh.github.com:443</code>，绕开 22 端口被封。"),
         ("测试连通性", "跑一次 <code>ssh -T git@github.com</code>，成功时会显示 <code>Hi 用户名!</code>。"),
     ],
-    cli_more="""python tools/git_setup/git_setup.py --check
-python tools/git_setup/git_setup.py --account --name 你的名字 --email you@example.com
-python tools/git_setup/git_setup.py --ssh --gen-key --write-443 --test""",
+    cli_more="""python tools/git-setup/git_setup.py --check
+python tools/git-setup/git_setup.py --account --name 你的名字 --email you@example.com
+python tools/git-setup/git_setup.py --ssh --gen-key --write-443 --test""",
     data=[
         ("账户名与邮箱", "<code>~/.gitconfig</code>（全局）"),
         ("密钥", "<code>~/.ssh/id_ed25519</code> 与 <code>.pub</code>"),
@@ -630,7 +630,7 @@ add(
     title="8. 清理编译产物",
     lead="列出同目录 .fls 构建记录中的未跟踪编译产物。确认后将所列文件移到备份。",
     entry="创建与维护 → 卡片「清理编译产物」→ 选区域 → 执行",
-    cli="python tools/clean_aux/clean_aux.py",
+    cli="python tools/clean-aux/clean_aux.py",
     image="tool-08.png",
     caption="图为旧版界面。当前选项名称见下文。",
     when=[
@@ -649,9 +649,9 @@ add(
         ("包括构建记录里的 PDF", "默认关闭。开启后只纳入同目录构建记录中的未跟踪 PDF。"),
         ("移到备份（不勾只列清单）", "默认关闭。开启后仍须核对绝对路径清单并确认。"),
     ],
-    cli_more="""python tools/clean_aux/clean_aux.py --area notes
-python tools/clean_aux/clean_aux.py --area notes --with-pdf
-python tools/clean_aux/clean_aux.py --area notes --write""",
+    cli_more="""python tools/clean-aux/clean_aux.py --area notes
+python tools/clean-aux/clean_aux.py --area notes --with-pdf
+python tools/clean-aux/clean_aux.py --area notes --write""",
     data=[
         ("清理范围", "只处理同目录 <code>.fls</code> 构建记录中的指定类型。已被 Git 跟踪、无法确认跟踪状态"
                      "或没有构建记录的文件都会保留。"),
@@ -675,7 +675,7 @@ add(
     title="9. 仓库体检",
     lead="一次看完：规范副本是否一致、有没有误跟踪编译产物、哪些仓库还有未提交改动。",
     entry="信息安全与提交 → 卡片「仓库体检」→ 选区域 → 执行",
-    cli="python tools/repo_check/repo_check.py",
+    cli="python tools/repo-check/repo_check.py",
     image="tool-09.png",
     caption="每个仓库一行，「结果」列写明通过还是具体问题。",
     when=[
@@ -692,7 +692,7 @@ add(
     fields=[
         ("检查区域", "整个工作区 / Learning/LaTeXNotes / Learning/LaTeXTemplate / WorkingTools。"),
     ],
-    cli_more="python tools/repo_check/repo_check.py --area all",
+    cli_more="python tools/repo-check/repo_check.py --area all",
     data=[
         ("读的东西", "各仓库的 <code>git status</code>、<code>git ls-files</code> 与规范副本"),
         ("不写任何文件", "纯只读检查"),
@@ -952,7 +952,7 @@ add(
     title="15. PDF 转正",
     lead="为横躺的课件 PDF 裁白边并转成 16:9，无需重新编码。默认只预演。",
     entry="PDF 处理 → 卡片「PDF 转正」→ 选文件或目录 → 执行",
-    cli="python tools/pdf_upright/pdf_upright.py",
+    cli="python tools/pdf-upright/pdf_upright.py",
     image="tool-15.png",
     caption="图为旧版界面。当前选项名称见下文。",
     when=[
@@ -975,9 +975,9 @@ add(
         ("逆时针转正（转出来是倒立时用）", "默认顺时针旋转 90°。转出来倒立时可以勾选。"),
         ("预演（不真的转）", "默认开。只报告每份的判断，不写文件。"),
     ],
-    cli_more="""python tools/pdf_upright/pdf_upright.py 某课件.pdf
-python tools/pdf_upright/pdf_upright.py School/Exam -r -o D:/输出目录
-python tools/pdf_upright/pdf_upright.py 某课件.pdf --in-place""",
+    cli_more="""python tools/pdf-upright/pdf_upright.py 某课件.pdf
+python tools/pdf-upright/pdf_upright.py School/Exam -r -o D:/输出目录
+python tools/pdf-upright/pdf_upright.py 某课件.pdf --in-place""",
     data=[
         ("原件备份", "覆盖前自动复制到系统临时目录下的 <code>pdf-upright-backup-*</code>，位置见运行输出。"),
         ("依赖", "<code>pymupdf</code>；缺了会自动找装了它的解释器重跑"),
@@ -1005,7 +1005,7 @@ add(
     title="16. 笔记目录监测",
     lead="按设定间隔报告选定笔记仓库的本地变更。",
     entry="运行监测 → 卡片「笔记目录监测」→ 选仓库与间隔 → 执行",
-    cli="python tools/watch_notes/watch_notes.py",
+    cli="python tools/watch-notes/watch_notes.py",
     when=[
         "写作过程中查看一个仓库新增、修改或待处理的文件。",
     ],
@@ -1018,7 +1018,7 @@ add(
         ("检测间隔", "多久看一次改动，最小 10 秒。"),
         ("只跑一轮", "默认开。测行为时用，长期跑要关。"),
     ],
-    cli_more="""python tools/watch_notes/watch_notes.py --dir <笔记名> --once""",
+    cli_more="""python tools/watch-notes/watch_notes.py --dir <笔记名> --once""",
     data=[
         ("状态与日志", "便携：<code>tools/watch_notes/_state</code> 与 <code>_logs</code>；"
                   "安装：<code>%LOCALAPPDATA%\\LaTeX-Toolbox\\watch_notes\\</code>"),
@@ -1034,7 +1034,7 @@ add(
 for number, slug, group, name, command, summary in [
     (17, "17-doc-audit", "信息安全与提交", "文档体检", 'tools/doc_audit/doc_audit.py --root "<工作区>"', "核查文档、共享样式、登记和审核记录。"),
     (18, "18-sensitive-scan", "信息安全与提交", "敏感词扫描", 'tools/sensitive_scan/scan.py --audit "<工作区>"', "只读扫描工作区，使用配置的扫描判据。"),
-    (19, "19-doc-hygiene", "信息安全与提交", "文档卫生", 'tools/doc_hygiene/doc_hygiene.py --root "<工作区>"', "检查过时引用、文档风格和检查点。"),
+    (19, "19-doc-hygiene", "信息安全与提交", "文档卫生", 'tools/doc-hygiene/doc_hygiene.py --root "<工作区>"', "检查过时引用、文档风格和检查点。"),
     (20, "20-materials-check", "素材与转写", "素材核对", 'tools/materials_check/materials_check.py --root "<工作区>"', "核查登记、目录和审核依据，按需检查原书页眉。"),
     (21, "21-terms", "创建与维护", "术语体检", "tools/terms/terms.py lint", "核对术语表结构和内容。需要工作区术语层脚本。"),
 ]:

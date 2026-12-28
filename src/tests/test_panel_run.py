@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 SRC = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and sys.argv[1:2] == ["--fixture-clean"]:
-    sys.path.insert(0, str(SRC.parent / "tools" / "clean_aux"))
+    sys.path.insert(0, str(SRC.parent / "tools" / "clean-aux"))
     import clean_aux
     clean_aux.WORKSPACE = Path(sys.argv.pop(2))
     sys.argv.pop(1)

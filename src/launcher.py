@@ -7,24 +7,24 @@ WorkingTools 下每个工具各占一个子目录，本脚本是它们的统一�
 
 | 目录        | 工具                                                       |
 |-------------|------------------------------------------------------------|
-| `git_setup/`       | Git 基本信息（环境检测 / 账户 / SSH）                |
+| `git-setup/`       | Git 基本信息（环境检测 / 账户 / SSH）                |
 | `manager/`         | 笔记工作区管理（仓库状态 / 批量提交 / 建仓库）        |
 | `symbols/`         | 符号库管理（提取 / 回填 / 删除 / 修改 / 分发）        |
 | `progress/`        | 写作工作台（启动配置 / 服务 / 保存层）                |
 | `new_note/`        | 从模板新建笔记                                       |
 | `outline_tool/`    | 大纲的创建 / 导出 / 校验                              |
 | `note_tools/`      | 单本笔记的入口（提交 / 习题模式）                     |
-| `clean_aux/`       | 清理编译产物                                         |
-| `repo_check/`      | 仓库体检                                             |
+| `clean-aux/`       | 清理编译产物                                         |
+| `repo-check/`      | 仓库体检                                             |
 | `check_sensitive/` | 提交前本机信息扫描（`pre-commit` 钩子模板也在这里）   |
 | `sync_paths/`      | 配置路径检查与修复                                   |
 | `commit/`          | 一键提交                                             |
 | `video2text/`      | 视频转文字（字幕优先，无字幕则本地 whisper 转写）     |
 | `spec_sync/`       | 项目规范副本一致性（检查 / 同步）                     |
-| `pdf_upright/`     | PDF 转正（横躺课件就地转正为 16:9）                  |
-| `watch_notes/`     | 笔记目录监测（自动提交 / 滚动删历史）                |
+| `pdf-upright/`     | PDF 转正（横躺课件就地转正为 16:9）                  |
+| `watch-notes/`     | 笔记目录监测（自动提交 / 滚动删历史）                |
 | `doc_audit/`       | 文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后 / 字符上限） |
-| `doc_hygiene/`     | 文档卫生（过时引用 / 风格违规 / 检查点积压 / 常驻监测）   |
+| `doc-hygiene/`     | 文档卫生（过时引用 / 风格违规 / 检查点积压 / 常驻监测）   |
 | `terms/`           | 术语（注入块 / 节映射 / 表格体检 / 候选回流）        |
 
 **一个面板选项 = 一个同名目录**，脚本、说明与配置都放在自己目录里，互不混。
@@ -60,7 +60,7 @@ WORKSPACE = TOOLS_ROOT.parent
 #   后台 / 后台:附加参数 = 启动后立即返回（服务类）
 #   参数 = 前台运行并附加命令行参数
 MENU = [
-    ("1", "设置 git 基本信息（环境检测 / 账户 / SSH）", "git_setup/git_setup.py", "面板", "核心工具"),
+    ("1", "设置 git 基本信息（环境检测 / 账户 / SSH）", "git-setup/git_setup.py", "面板", "核心工具"),
     ("2", "笔记工作区管理（仓库状态 / 批量提交 / 建仓库）", "manager/manager.py", "面板", "核心工具"),
     ("3", "符号库管理", "symbols/symbols.py", "面板", "核心工具"),
     ("4", "写作工作台（启动配置 / 默认只读）", "progress/workbench_launcher.py", "面板", "核心工具"),
@@ -68,10 +68,10 @@ MENU = [
     ("5", "从模板新建笔记", "new_note/new_note.py", "面板", "创建与维护"),
     ("6", "大纲工具（创建 / 导出 / 校验）", "outline_tool/outline_tool.py", "面板", "创建与维护"),
     ("7", "笔记工具（提交 / 习题模式 / 补导引小结）", "note_tools/note_tools.py", "面板", "创建与维护"),
-    ("8", "清理编译产物（aux / log / xdv …）", "clean_aux/clean_aux.py", "面板", "创建与维护"),
+    ("8", "清理编译产物（aux / log / xdv …）", "clean-aux/clean_aux.py", "面板", "创建与维护"),
     ("21", "术语（注入块 / 节映射 / 表格体检 / 候选回流）", "terms/terms.py", "面板", "创建与维护"),
 
-    ("9", "仓库体检（规范 / 误跟踪 / 未提交）", "repo_check/repo_check.py", "面板", "信息安全与提交"),
+    ("9", "仓库体检（规范 / 误跟踪 / 未提交）", "repo-check/repo_check.py", "面板", "信息安全与提交"),
     ("10", "提交前本机信息扫描（全量体检）", "check_sensitive/check_sensitive.py", "参数:--tracked", "信息安全与提交"),
     ("11", "配置路径检查与修复", "sync_paths/sync_paths.py", "参数:--check", "信息安全与提交"),
     ("12", "提交本工具集到 GitHub", "commit/commit.py", "面板", "信息安全与提交"),
@@ -82,15 +82,15 @@ MENU = [
 
     ("14", "项目规范副本一致性（检查 / 同步）", "spec_sync/spec_sync.py", "面板", "信息安全与提交"),
 
-    ("15", "PDF 转正（横躺课件就地转正 16:9）", "pdf_upright/pdf_upright.py", "面板", "PDF 处理"),
+    ("15", "PDF 转正（横躺课件就地转正 16:9）", "pdf-upright/pdf_upright.py", "面板", "PDF 处理"),
 
-    ("16", "笔记目录监测（本地变更报告）", "watch_notes/watch_notes.py", "面板", "运行监测"),
+    ("16", "笔记目录监测（本地变更报告）", "watch-notes/watch_notes.py", "面板", "运行监测"),
 
     ("17", "文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后）", "doc_audit/doc_audit.py", "参数:--root {workspace}", "信息安全与提交"),
 
     ("18", "敏感词扫描（提示词守卫 / 全库体检）", "sensitive_scan/scan.py", "参数:--audit {workspace}", "信息安全与提交"),
 
-    ("19", "文档卫生（过时引用 / 风格）", "doc_hygiene/doc_hygiene.py", "参数:--root {workspace}", "信息安全与提交"),
+    ("19", "文档卫生（过时引用 / 风格）", "doc-hygiene/doc_hygiene.py", "参数:--root {workspace}", "信息安全与提交"),
 
 ]
 

@@ -24,7 +24,7 @@ python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --cha
 | 目录 | 用途 | 说明 |
 |---|---|---|
 | `src/` | 面板与打包入口：`launcher.py`、`panel_qt.py`、`panel_core.py` 等 | — |
-| `tools/git_setup/` | Git 环境检测、账户与 SSH 配置 | `git-setup.md` |
+| `tools/git-setup/` | Git 环境检测、账户与 SSH 配置 | `git-setup.md` |
 | `tools/manager/` | 笔记工作区管理：仓库状态、批量提交、建仓库 | `manager.md` |
 | `tools/symbols/` | 符号库维护：提取 / 回填 / 刷新 cwl / 分发 | `symbols.md` |
 | `tools/preamble_sync/` | Math-Note 与十一份笔记样式的递归校验、预览和同步 | [preamble-sync.md](./tools/preamble_sync/preamble-sync.md) |
@@ -34,18 +34,18 @@ python -X utf8 WorkingTools/tools/build_single/build_single.py <书目录> --cha
 | `tools/new_note/` | 从大纲建立书稿、生成各书独立文档与资料清单 | [建书说明](./tools/new_note/new-note.md) |
 | `tools/outline_tool/` | 大纲创建 / 导出 / 校验 | `outline-tool.md` |
 | `tools/note_tools/` | 单本笔记入口：提交 / 习题模式 / 补导引与小结 | `note-tools.md` |
-| `tools/clean_aux/` | 清理编译产物（只认 LaTeX 上下文） | `clean-aux.md` |
-| `tools/repo_check/` | 仓库体检：规范文件、误跟踪、未提交 | `repo-check.md` |
+| `tools/clean-aux/` | 清理编译产物（只认 LaTeX 上下文） | `clean-aux.md` |
+| `tools/repo-check/` | 仓库体检：规范文件、误跟踪、未提交 | `repo-check.md` |
 | `tools/check_sensitive/` | 提交前扫描本机信息，附 `pre-commit` 钩子模板 | `check-sensitive.md` |
 | `tools/commit/` | 一键提交：`add → commit → push`，校验 Conventional Commits | `commit.md` |
 | `tools/spec_sync/` | 项目规范副本一致性检查与同步（本机专用，不入库） | `spec_sync.md` |
 | `tools/sync_paths/` | 配置路径检查与修复（本机专用，不入库） | `sync_paths.md` |
 | `tools/video2text/` | 视频转文字（默认字幕，可选本地转写） | `video2text.md` |
-| `tools/pdf_upright/` | PDF 横躺页面就地转正 | `pdf-upright.md` |
-| `tools/watch_notes/` | 笔记目录监测：定时提交推送与裁剪历史 | `watch-notes.md` |
+| `tools/pdf-upright/` | PDF 横躺页面就地转正 | `pdf-upright.md` |
+| `tools/watch-notes/` | 笔记目录监测：定时提交推送与裁剪历史 | `watch-notes.md` |
 | `tools/doc_audit/` | 检查模板文档、笔记资料、共享样式、链接、日志及检查点格式 | [文档体检](./tools/doc_audit/doc-audit.md) |
 | `tools/sensitive_scan/` | 提示词守卫与敏感词全库扫描 | `README.md` |
-| `tools/doc_hygiene/` | 文档卫生：过时引用、风格、检查点积压 | `doc-hygiene.md` |
+| `tools/doc-hygiene/` | 文档卫生：过时引用、风格、检查点积压 | `doc-hygiene.md` |
 | `tools/materials_check/` | 素材核对：图数、TOC、页眉页码、干跑对盘、判词新鲜度 | `materials-check.md` |
 | `tools/terms/` | 术语面板入口：调用工作区 `.workbuddy/tools/terms/` 的体检、映射、候选回流 | `terms.md` |
 | `tools/build_single/` | 只读单章隔离编译（非面板项） | `build-single.md` |
@@ -69,7 +69,7 @@ WorkingTools/
 
 ## 开发约定
 
-- 脚本以纯标准库为主；`video2text/` 与 `pdf_upright/` 的第三方依赖自动探测专用解释器。
+- 脚本以纯标准库为主；`video2text/` 与 `pdf-upright/` 的第三方依赖自动探测专用解释器。
 - 新增或改动工具时同步其 `.md`；面板菜单见 `src/launcher.py` 的 `MENU` 与 `SUBMIT_NO`。
 - 提交信息遵循 Conventional Commits（`<type>(<scope>): <中文祈使描述>`，`commit.py` 校验）；变更概览写入 `CHANGELOG.md`。
 - 只读检查优先：会改文件的工具提供 `--dry-run` 或预演模式；测试放在 `src/tests/`。
