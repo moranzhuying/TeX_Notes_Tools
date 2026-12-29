@@ -98,7 +98,7 @@ python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <隔离roo
 python -X utf8 WorkingTools/tools/progress/workbench_server.py --root <隔离fixture书架目录> --port 7655 --no-browser --allow-write --write-book Book
 ```
 
-在浏览器打开控制台打印的回环地址，结束时按 `Ctrl+C`。只读演示把 root 指向同目录的 `readonly` 并去掉 `--allow-write` 与 `--write-book`。不要直接双击 `editor.html`，该页面依赖在线服务。
+在浏览器打开控制台打印的回环地址，结束时按 `Ctrl+C`。只读演示把 root 指向自建的只读样例书架目录，并去掉 `--allow-write` 与 `--write-book`。不要直接双击 `workbench-editor.html`，该页面依赖在线服务。
 
 ## PDF 预览
 

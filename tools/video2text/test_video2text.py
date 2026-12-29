@@ -1,4 +1,4 @@
-"""离线回归：python -m unittest discover -s WorkingTools/video2text -p
+"""离线回归：python -m unittest discover -s WorkingTools/tools/video2text -p
 'test_*.py'。
 """
 

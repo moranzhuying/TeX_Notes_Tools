@@ -20,10 +20,10 @@ CHANGELOG。
                不在代码里留副本；句首赘语可以直接去掉，其余只报。
 4. `review` 根因叙述、排查过程、已完成任务的过程叙述、箭头速记、
    碎片并列、
-               句末括号补充，一律只报「待核实」，不自动改。
+               临时待办，一律只报「待核实」，不自动改。
 5. `obsolete` checkpoint 的引用是否全部失效、
    文件名里的范围是否还有对应目录；
-               只在显式 `--prune-checkpoints` 时删文件。
+               单独 `--prune-checkpoints` 只报告，需同时 `--fix` 才删文件。
 
 改写后回读校验 frontmatter、表格列数、`<!-- AUTO:* -->` 标记与标题层级，
 任何一项变化就整文件回滚。含「×」断开式敏感词的段落原样跳过。
@@ -970,7 +970,7 @@ def main() -> int:
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[3]))
     ap.add_argument("--fix", action="store_true", help="执行确定性修改")
     ap.add_argument(
-        "--prune-checkpoints", action="store_true", help="删除判定为过期的检查点"
+        "--prune-checkpoints", action="store_true", help="删除判定为过期的检查点（需同时 --fix）"
     )
     ap.add_argument("--watch", action="store_true", help="常驻监听")
     ap.add_argument("--menu", action="store_true", help="进入交互菜单")

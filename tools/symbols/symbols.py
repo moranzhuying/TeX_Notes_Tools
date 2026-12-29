@@ -1073,7 +1073,7 @@ def _refresh_cwl(template_path, cwl_path):
     _write_text(cwl, out)
     print(f"  已刷新补全：{len(kept)} 个符号 -> {cwl}")
     if skipped:
-        print(f"  按 CWL_SKIP 跳过 {len(skipped)} 个：{' '.join(skipped)}")
+        print(f"  按 _CWL_SKIP 跳过 {len(skipped)} 个：{' '.join(skipped)}")
     return len(kept)
 
 

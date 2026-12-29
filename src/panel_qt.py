@@ -13,7 +13,7 @@ panel_qt.py — 工具集图形面板（Qt 桌面窗口，Fluent / WinUI 风格�
 - **一次性命令类** → 捕获输出，结果显示在下方输出面板
 
     python panel_qt.py                 # 打开面板
-    python panel_qt.py --_selftest      # 打包后自检
+    python panel_qt.py --selftest      # 打包后自检
 
 依赖 PySide6（装在 .workbuddy 的 venv 里，不进系统 Python）。
 """
@@ -224,11 +224,10 @@ def _exec_tool(argv):
     return 0
 
 
-#: 工具依赖的第三方包。自检时用工具解释器逐个探，缺了就是「点了没反应」
-#: 的根。
+#: `_selftest` 检查工具解释器与入口/资源完整性；媒体工具依赖需另行配置。
 def _selftest():
-    """打包后自检：工具根、工具解释器、依赖、子进程环境、
-    能否拉起子工具。
+    """打包后自检：工具根、工具解释器、入口与资源完整性、子进程环境、
+    能否拉起子工具探针。
     """
     _bind_console()
     sys.path.insert(0, str(Path(__file__).resolve().parent))

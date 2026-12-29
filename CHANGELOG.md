@@ -2,6 +2,25 @@
 
 本文件记录对本项目有意义的变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
+## [2026-12-29]
+
+### 新增
+
+- `doc_audit` 新增编码检查（UTF-8 无 BOM、LF，`.bat` ASCII+CRLF）与命名检查（两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs）；编码检查覆盖 `src` 的 `.bat`/`.cmd`（`.cmd` ASCII+LF），命名检查覆盖既有范围
+- README 工具索引补 `workspace_view.py`（工作区总览），补充工作台第二个需 Node/jsdom 的回归测试说明
+
+### 变更
+
+- 按代码规范整改工具代码与说明，工具代码、QSS、图标与文档直引号统一风格
+- `sync_paths` 检查与修复 `progress/workbench_local.json` 的 `root`（替代已退役的 `progress.conf`）
+- 面板第 13 项视频转文字默认只取字幕、无字幕需显式转写；`keep_audio` 默认保留并正确映射 `--keep-audio` / `--drop-audio`；第 11、19、20 项卡片与帮助页按实际只读/默认行为收窄说明
+- 帮助页与工具说明同步实际参数、示例路径与默认值（大纲导出位置、`--write-levels`、`commit.py --log` 顺序、敏感词词表与打码说明、设置页自检说明、符号库跨书分发走 `preamble_sync` 等）
+
+### 修复
+
+- `git-setup` 文档与实际 SSH 配置逻辑（已有 `Host github.com` 段就地补齐/修正）一致
+- `repo-check` 文档补全误跟踪编译产物后缀；修正 `commit.py`、`note_tools.py`、`video2text` 配置示例与测试说明中的旧路径
+
 ## [2026-12-28]
 
 ### 变更

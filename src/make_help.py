@@ -4,8 +4,8 @@
 
     <venv>/Scripts/python.exe src/make_help.py
 
-为什么要生成而不是手写 19 个 HTML：样式、导航、页脚只有一份，
-改一次全站生效；
+为什么要生成而不是手写：一页一工具，共生成 21 篇工具文档、6 篇板块页
+与总览；样式、导航、页脚只有一份，改一次全站生效；
 内容集中在下面 DOCS 里，改文案不用碰标签。
 
 文档是**浅色白底**，与 `_dbg/shoot_help.py` 截的图一致；
@@ -167,6 +167,9 @@ def _page(doc, prev=None, nxt=None):
         + '<tr><th width="90">命令行</th><td><code>'
         + _escape(doc["cli"])
         + "</code></td></tr></table>",
+        '<p class="meta">命令行示例以工作区根（含 <code>WorkingTools/</code> 的那一层）为当前目录，'
+        "写作 <code>python -X utf8 WorkingTools/tools/...</code>；"
+        "示例里的 <code>Learning/...</code>、<code>School/...</code> 等相对路径也按工作区根解析。</p>",
     ]
     if doc.get("image"):
         body.append(_img_tag(doc["image"]))
@@ -232,6 +235,9 @@ def _index_page(docs):
                 "「清空」只清显示，不打断正在跑的任务。",
                 "新建笔记默认只预演，清理编译产物默认只列清单。公开发布和移到备份前还会要求核对文件清单并确认。",
                 "所有配置与数据都不在程序目录里（便携版除外），见每页「文件都在哪」。",
+                "命令行示例一律从工作区根（含 <code>WorkingTools/</code> 的那一层）运行，"
+                "写作 <code>python -X utf8 WorkingTools/tools/...</code>；"
+                "示例里的 <code>Learning/...</code>、<code>School/...</code> 等相对路径也相对工作区根。",
                 "面板设置（主题、字号）在左下角「设置」；文档随 exe 一起分发，断网也能看。",
             ]
         ),
@@ -256,7 +262,11 @@ def _index_page(docs):
                 "先看工具页底部的状态条与结果区，多数错误会写明原因。",
                 "面板本身崩了会写日志：便携版在 <code>WorkingTools/logs/_panel_error.log</code>，"
                 "安装版在 <code>%LOCALAPPDATA%\\LaTeX-Toolbox\\logs\\</code>。",
-                "工具「点了没反应」多半是缺依赖：面板设置页下方会显示工具解释器与缺失的包。",
+                "工具「点了没反应」多半是缺依赖：用带 PySide6 的工具解释器（"
+                "<code>%USERPROFILE%\\.workbuddy\\binaries\\python\\envs\\default\\Scripts\\python.exe</code>，"
+                "或环境变量 <code>PANEL_PYTHON</code> 指定的解释器）运行 "
+                "<code>WorkingTools/src/panel_qt.py --selftest</code> 查看工具解释器与入口状态；"
+                "系统 Python 缺 PySide6 会直接失败。媒体工具依赖需另行配置带可选依赖的解释器。",
             ]
         )
     )
@@ -285,7 +295,7 @@ _GROUPS = [
         "group-commit",
         "仓库体检、本机信息扫描、路径检查、规范同步、提交",
     ),
-    ("素材与转写", "group-media", "视频转文字：字幕优先，无字幕走本地 whisper"),
+    ("素材与转写", "group-media", "视频转文字（默认只取字幕，无字幕默认停止，显式允许才本地转写）与素材核对"),
     ("PDF 处理", "group-pdf", "预览课件 PDF 的转正结果，确认后另存或覆盖"),
     ("运行监测", "group-watch", "报告笔记仓库的本地变更"),
 ]
@@ -330,7 +340,7 @@ _add(
     title="1. 设置 git 基本信息",
     lead="检测 git / ssh 环境、配置提交身份、配好 GitHub 的 SSH 通道。三件事都只在换机器或首次配置时做一次。",
     entry="核心工具 → 卡片「设置 git 基本信息」→ 选操作 → 执行",
-    cli="python tools/git-setup/git_setup.py",
+    cli="python -X utf8 WorkingTools/tools/git-setup/git_setup.py",
     image="tool-01.png",
     caption="操作下拉切换三件事；结果以「项目 / 值」两列表格出来。",
     when=[
@@ -340,11 +350,12 @@ _add(
         "网络封了 22 端口，需要把 SSH 改走 <code>ssh.github.com:443</code>。",
     ],
     steps=[
-        "选「检测环境」，执行。看输出里的 git 版本、用户名、邮箱、密钥是否存在、能否连通。",
+        "选「检测环境」，执行。看输出里的 git 版本、用户名、邮箱、密钥是否存在，"
+        "以及 <code>~/.ssh/config</code> 是否含 <code>ssh.github.com</code>；该检测本身不执行 <code>ssh -T</code>。",
         "缺账户就选「配置 Git 账户」，填用户名与邮箱，执行。留空表示不改动。",
         "缺密钥就选「配置 SSH」，勾上「没有密钥时生成 ed25519」，执行。",
         "把结果里显示的公钥整段复制，粘到 GitHub → Settings → SSH and GPG keys → New SSH key。",
-        "仍然连不上时，勾「写 ssh config 的 443 端口」再执行一次，然后点「测试连通性」。",
+        "仍然连不上时，选「配置 SSH」并勾「写 ssh config 的 443 端口」再执行一次，再勾「测试连通性」重跑。",
     ],
     fields=[
         ("操作", "检测环境 / 配置 Git 账户 / 配置 SSH。切换后下面的字段跟着变。"),
@@ -362,12 +373,13 @@ _add(
         ),
         (
             "测试连通性",
-            "跑一次 <code>ssh -T git@github.com</code>，成功时会显示 <code>Hi 用户名!</code>。",
+            "仅「配置 SSH」时出现。跑一次 <code>ssh -T git@github.com</code>（带 BatchMode 与严格主机密钥校验），"
+            "命令返回 0 或输出包含 <code>successfully authenticated</code> 即报认证成功。",
         ),
     ],
-    cli_more="""python tools/git-setup/git_setup.py --check
-python tools/git-setup/git_setup.py --account --name 你的名字 --email you@example.com
-python tools/git-setup/git_setup.py --ssh --gen-key --write-443 --test""",
+    cli_more="""python -X utf8 WorkingTools/tools/git-setup/git_setup.py --check
+python -X utf8 WorkingTools/tools/git-setup/git_setup.py --account --name 你的名字 --email you@example.com
+python -X utf8 WorkingTools/tools/git-setup/git_setup.py --ssh --gen-key --write-443 --test""",
     data=[
         ("账户名与邮箱", "<code>~/.gitconfig</code>（全局）"),
         ("密钥", "<code>~/.ssh/id_ed25519</code> 与 <code>.pub</code>"),
@@ -415,7 +427,7 @@ _add(
     title="2. 笔记工作区管理",
     lead="查看笔记仓库的状态，并设置笔记根目录。命令行还可选择目标后提交、推送或在本地建仓。",
     entry="核心工具 → 卡片「笔记工作区管理」→ 选操作 → 执行",
-    cli="python tools/manager/manager.py",
+    cli="python -X utf8 WorkingTools/tools/manager/manager.py",
     when=[
         "想确认哪几本书有未提交改动、哪些还没推到远程。",
         "一轮写作结束，要把多本笔记一起提交推送。",
@@ -433,10 +445,10 @@ _add(
             "只在「设置笔记根目录」时出现；改完会写进 <code>manager.conf</code>。",
         ),
     ],
-    cli_more="""python tools/manager/manager.py --status
-python tools/manager/manager.py --commit-all --selection 1,2 --msg "docs(notes): 更新笔记"
-python tools/manager/manager.py --commit-all --push-only --selection 1,2
-python tools/manager/manager.py --create-repo --selection 3,5""",
+    cli_more="""python -X utf8 WorkingTools/tools/manager/manager.py --status
+python -X utf8 WorkingTools/tools/manager/manager.py --commit-all --selection 1,2 --msg "docs(notes): 更新笔记"
+python -X utf8 WorkingTools/tools/manager/manager.py --commit-all --push-only --selection 1,2
+python -X utf8 WorkingTools/tools/manager/manager.py --create-repo --selection 3,5""",
     data=[
         (
             "笔记根目录、远程账户",
@@ -473,17 +485,17 @@ _add(
     title="3. 符号库管理",
     lead="在模板中维护符号并刷新 TeXstudio 补全。跨书分发前用 preamble_sync 核查范围和差异。",
     entry="核心工具 → 卡片「符号库管理」→ 选操作 → 执行",
-    cli="python tools/symbols/symbols.py",
+    cli="python -X utf8 WorkingTools/tools/symbols/symbols.py",
     when=[
         "在某一本书里新加了 <code>\\newcommand</code>，想合并回模板，让以后新建的笔记都能用。",
-        "模板新增了符号，要同步分发到已有各本笔记的 <code>preamble/macros.tex</code>。",
+        "模板新增了符号，想用 <code>preamble_sync.py plan</code> / <code>apply</code> 分发到已有各本笔记的 <code>preamble/macros.tex</code>。",
         "TeXStudio 里新符号显示为「未知命令」，需要刷新 <code>custom.cwl</code>。",
         "某个记号名想改或想删，又不想在 10 个文件里手工找。",
     ],
     steps=[
-        "选择回填、刷新补全、删除、提取或引入新记号后执行。",
-        "先看清单：它列出哪个文件、哪一行、会怎么改。这一步不写任何文件。",
+        "回填、刷新补全或删除符号时，先不勾「真正写入」执行一次，看清单：它列出哪个文件、哪一行、会怎么改，这一步不写任何文件。",
         "确认无误后勾「真正写入」，再执行一次。",
+        "「提取到档案」只写提取档案；「引入新记号」写入模板并刷新补全。这两项执行即写盘，没有「真正写入」预览门控，操作前先核对命令名、定义与归属子段。",
         "刷新补全后重开 TeXStudio，或在 TeXStudio 里「重新载入补全」。",
     ],
     fields=[
@@ -491,16 +503,19 @@ _add(
         ("要删除的符号名", "多个用空格分隔，不带反斜杠。"),
         (
             "命令名 / 定义 / 注释",
-            "「引入新记号」用。命令名只允许字母；定义里 <code>%</code> 必须转义成 <code>\\%</code>。",
+            "「引入新记号」用，执行即写入模板并刷新补全。命令名只允许字母；定义里 <code>%</code> 必须转义成 <code>\\%</code>。",
         ),
         ("覆盖同名已有定义", "默认关闭。开启后同名定义的旧内容会被替换。"),
-        ("真正写入", "不勾只预览。这一项是所有写操作的统一开关。"),
+        (
+            "真正写入",
+            "不勾只预览。只控制回填、刷新补全、删除符号三项；提取到档案与引入新记号不受此开关控制，执行即写盘。",
+        ),
     ],
-    cli_more="""python tools/symbols/symbols.py --merge --write         # 回填
-python tools/preamble_sync/preamble_sync.py plan       # 查看跨书分发计划
-python tools/symbols/symbols.py --cwl --write           # 刷新补全
-python tools/symbols/symbols.py --drop Foo Bar --write
-python tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}" --write""",
+    cli_more="""python -X utf8 WorkingTools/tools/symbols/symbols.py --merge --write         # 回填
+python -X utf8 WorkingTools/tools/preamble_sync/preamble_sync.py plan --manifest tmp/build/preamble-baseline.json  # 查看跨书分发计划
+python -X utf8 WorkingTools/tools/symbols/symbols.py --cwl --write           # 刷新补全
+python -X utf8 WorkingTools/tools/symbols/symbols.py --drop Foo Bar --write
+python -X utf8 WorkingTools/tools/symbols/symbols.py --add-name orb --add-def "\\operatorname{Orb}"   # 引入即写盘，无需 --write""",
     data=[
         (
             "笔记根目录、模板路径、cwl 路径",
@@ -549,7 +564,7 @@ _add(
     title="4. 写作工作台",
     lead="Qt 启动只读写作工作台，可查看笔记、定位源文件及预览。保存审核记录需要逐书授权。",
     entry="核心工具 → 卡片「写作工作台」→ 填参数 → 执行（会打开浏览器）",
-    cli="python tools/progress/workbench_launcher.py",
+    cli="python -X utf8 WorkingTools/tools/progress/workbench_launcher.py",
     when=[
         "在浏览器里通读、校对或定位笔记中的内容。",
         "多个 TeXstudio 窗口冲突时，换个界面先看图、后回编辑器改。",
@@ -565,13 +580,13 @@ _add(
         ("端口", "默认 7656。被占用时换一个，工具不会去接管别人的端口。"),
         ("允许调起 TeXstudio", "只负责打开文件，不等于授权 TeX 写入。"),
     ],
-    cli_more="""python tools/progress/workbench_launcher.py --no-browser
-python tools/progress/workbench_launcher.py --config 另一个配置.json""",
+    cli_more="""python -X utf8 WorkingTools/tools/progress/workbench_launcher.py --no-browser
+python -X utf8 WorkingTools/tools/progress/workbench_launcher.py --config 另一个配置.json""",
     data=[
         (
             "启动配置（root / 端口 / 授权）",
             "便携：<code>tools/progress/workbench_local.json</code>；"
-            "安装：<code>%APPDATA%\\LaTeX-Toolbox\\progress\\</code>",
+            "安装：<code>%LOCALAPPDATA%\\LaTeX-Toolbox\\progress\\workbench_local.json</code>",
         ),
         ("书 ID 与写入许可", "同上配置文件里的 <code>write_book_ids</code>"),
         ("备份", "写入前先备份到根目录下的备份区，可在工作台里回滚"),
@@ -609,7 +624,7 @@ _add(
     title="5. 新建笔记",
     lead="从模板生成笔记和章节骨架。面板默认只预演，实际新建时默认只建本地 Git 仓库。",
     entry="创建与维护 → 卡片「新建笔记」→ 填名字与缩写 → 执行",
-    cli="python tools/new_note/new_note.py",
+    cli="python -X utf8 WorkingTools/tools/new_note/new_note.py",
     image="tool-05.png",
     caption="图为旧版界面。当前选项名称见下文。",
     when=[
@@ -645,9 +660,9 @@ _add(
             "确认后创建公开的 GitHub 仓库并推送。",
         ),
     ],
-    cli_more="""python tools/new_note/new_note.py general-topology --abbreviation GT --dry-run
-python tools/new_note/new_note.py general-topology --abbreviation GT --outline 大纲.md --levels part,section
-python tools/new_note/new_note.py another-note --abbreviation AN --push""",
+    cli_more="""python -X utf8 WorkingTools/tools/new_note/new_note.py general-topology --abbreviation GT --dry-run
+python -X utf8 WorkingTools/tools/new_note/new_note.py general-topology --abbreviation GT --outline 大纲.md --levels part,section
+python -X utf8 WorkingTools/tools/new_note/new_note.py another-note --abbreviation AN --push""",
     data=[
         ("新建的笔记", "工作区下的 <code>Learning/LaTeXNotes/&lt;笔记名&gt;/</code>"),
         ("读的模板", "<code>Learning/LaTeXTemplate/Math-Note/</code>（可在表单里改）"),
@@ -691,7 +706,7 @@ _add(
     title="6. 大纲工具",
     lead="三种事：校验已有大纲 md 的层级是否自洽、从一本笔记反向导出大纲、把缩进清单转成规范 md。",
     entry="创建与维护 → 卡片「大纲工具」→ 选操作 → 执行",
-    cli="python tools/outline_tool/outline_tool.py",
+    cli="python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py",
     image="tool-06.png",
     caption="三种模式对应三种输入框，切换后就只剩相关的几项。",
     when=[
@@ -702,7 +717,7 @@ _add(
     steps=[
         "选模式：校验 / 导出 / 从清单新建。",
         "校验：选 md 文件；勾「把推断的层级写回 md」才会改文件，否则只报问题。",
-        "导出：选笔记目录；输出路径留空时写在笔记目录里。",
+        "导出：选笔记目录；输出路径留空时写到工作区根的 <code>&lt;笔记名&gt;_outline.md</code>。",
         "从清单新建：选清单文件，生成规范 md。",
     ],
     fields=[
@@ -715,22 +730,22 @@ _add(
         ),
         (
             "输出文件",
-            "可空。留空写在笔记目录下；已存在且内容不同会先留 <code>.bak</code>。",
+            "可空。留空写到工作区根的 <code>&lt;笔记名&gt;_outline.md</code>；已存在且内容不同会先留 <code>.bak</code>。",
         ),
         (
             "清单文件",
             "格式：每行 <code>目录名 | 中译名</code>，用缩进表示层级，单独一行 <code>END</code> 结束。",
         ),
     ],
-    cli_more="""python tools/outline_tool/outline_tool.py --check 大纲.md
-python tools/outline_tool/outline_tool.py --check 大纲.md --fix
-python tools/outline_tool/outline_tool.py --export Learning/LaTeXNotes/General_Topology""",
+    cli_more="""python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --check 大纲.md
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --check 大纲.md --write-levels
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --export Learning/LaTeXNotes/General_Topology""",
     data=[
         (
             "读出的大纲",
             "笔记目录下的 <code>main.tex</code> 与各级 <code>index.tex</code>",
         ),
-        ("写出的 md", "由「输出文件」决定，默认写在笔记目录"),
+        ("写出的 md", "由「输出文件」决定；留空时写到工作区根的 <code>&lt;笔记名&gt;_outline.md</code>"),
         ("备份", "覆盖前生成 <code>*.bak</code>"),
     ],
     qa=[
@@ -765,7 +780,7 @@ _add(
     title="7. 单本笔记工具",
     lead="对某一本书做三件事：提交推送、切换习题编排模式、补导引与小结的骨架。",
     entry="创建与维护 → 卡片「单本笔记工具」→ 选书与动作 → 执行",
-    cli="python tools/note_tools/note_tools.py",
+    cli="python -X utf8 WorkingTools/tools/note_tools/note_tools.py",
     image="tool-07.png",
     caption="先选书，再选动作；「补导引与小结」会多出范围与免确认两项。",
     when=[
@@ -785,9 +800,9 @@ _add(
         ("补哪些", "both = 导引与小结都补；intro 只补导引；summary 只补小结。"),
         ("免确认直接写入", "关掉后每处写入前都会列出来问一次。默认关。"),
     ],
-    cli_more="""python tools/note_tools/note_tools.py --note General_Topology --action commit
-python tools/note_tools/note_tools.py --note General_Topology --action intro-summary --scope both
-python tools/note_tools/note_tools.py --note General_Topology --action exercise""",
+    cli_more="""python -X utf8 WorkingTools/tools/note_tools/note_tools.py --note General_Topology --action commit
+python -X utf8 WorkingTools/tools/note_tools/note_tools.py --note General_Topology --action intro-summary --scope both
+python -X utf8 WorkingTools/tools/note_tools/note_tools.py --note General_Topology --action exercise""",
     data=[
         (
             "改的文件",
@@ -826,7 +841,7 @@ _add(
     title="8. 清理编译产物",
     lead="列出同目录 .fls 构建记录中的未跟踪编译产物。确认后将所列文件移到备份。",
     entry="创建与维护 → 卡片「清理编译产物」→ 选区域 → 执行",
-    cli="python tools/clean-aux/clean_aux.py",
+    cli="python -X utf8 WorkingTools/tools/clean-aux/clean_aux.py",
     image="tool-08.png",
     caption="图为旧版界面。当前选项名称见下文。",
     when=[
@@ -851,9 +866,9 @@ _add(
         ),
         ("移到备份（不勾只列清单）", "默认关闭。开启后仍须核对绝对路径清单并确认。"),
     ],
-    cli_more="""python tools/clean-aux/clean_aux.py --area notes
-python tools/clean-aux/clean_aux.py --area notes --with-pdf
-python tools/clean-aux/clean_aux.py --area notes --write""",
+    cli_more="""python -X utf8 WorkingTools/tools/clean-aux/clean_aux.py --area notes
+python -X utf8 WorkingTools/tools/clean-aux/clean_aux.py --area notes --with-pdf
+python -X utf8 WorkingTools/tools/clean-aux/clean_aux.py --area notes --write""",
     data=[
         (
             "清理范围",
@@ -889,21 +904,21 @@ _add(
     no=9,
     group="信息安全与提交",
     title="9. 仓库体检",
-    lead="一次看完：规范副本是否一致、有没有误跟踪编译产物、哪些仓库还有未提交改动。",
+    lead="一次看完：.gitignore/.gitattributes 是否齐全、有没有误跟踪编译产物或本机文件、哪些仓库还有未提交改动与上游差异。",
     entry="信息安全与提交 → 卡片「仓库体检」→ 选区域 → 执行",
-    cli="python tools/repo-check/repo_check.py",
+    cli="python -X utf8 WorkingTools/tools/repo-check/repo_check.py",
     image="tool-09.png",
     caption="每个仓库一行，「结果」列写明通过还是具体问题。",
     when=[
         "提交前想确认没把 aux/log 之类的东西跟踪进去。",
-        "怀疑某个仓库的 <code>项目规范.md</code> 与原件不一致。",
+        "怀疑某个仓库漏了 <code>.gitignore</code> / <code>.gitattributes</code>，或把本机配置、运行档案带进了版本控制。",
         "接手别人的工作区，想快速摸清哪些仓库是干净的。",
     ],
     steps=[
         "选检查区域（整个工作区最快也最全）。",
         "执行，逐行看「结果」列。",
-        "有问题的那几行会写明是「规范副本不一致」「误跟踪编译产物」还是「有未提交改动」。",
-        "要修就先按提示改；规范副本问题可以直接用工具 14 同步。",
+        "有问题的那几行会写明是「缺少 .gitignore/.gitattributes」「编译产物被跟踪」「本机/运行文件被跟踪」还是「无法读取仓库状态」；未提交改动与上游状态作为提示单列。",
+        "要修就先按提示改；<code>项目规范.md</code> 副本一致性用工具 14 检查与同步。",
     ],
     fields=[
         (
@@ -911,11 +926,11 @@ _add(
             "整个工作区 / Learning/LaTeXNotes / Learning/LaTeXTemplate / WorkingTools。",
         ),
     ],
-    cli_more="python tools/repo-check/repo_check.py --area all",
+    cli_more="python -X utf8 WorkingTools/tools/repo-check/repo_check.py --area all",
     data=[
         (
             "读的东西",
-            "各仓库的 <code>git status</code>、<code>git ls-files</code> 与规范副本",
+            "各仓库的 <code>.gitignore</code> / <code>.gitattributes</code>、<code>git ls-files</code> 与仓库状态",
         ),
         ("不写任何文件", "纯只读检查"),
     ],
@@ -926,8 +941,8 @@ _add(
             "工具只报警，不会自己改索引。",
         ),
         (
-            "「规范副本不一致」是指哪份文件？",
-            "<code>项目规范.md</code>。原件在工作区根，副本在若干仓库里。用工具 14 同步，方向恒为原件 → 副本。",
+            "为什么这里不检查「项目规范.md」副本？",
+            "那是工具 14「项目规范副本一致性」的职责；本工具检查 <code>.gitignore</code> / <code>.gitattributes</code>、误跟踪文件、未提交改动与上游状态。",
         ),
         (
             "中文文件名的仓库被跳过了？",
@@ -935,7 +950,7 @@ _add(
         ),
         (
             "为什么 WorkingTools 自己也列出来了？",
-            "它就是一个仓库。检查它没问题；但注意它的规范副本也可能不一致。",
+            "它就是一个仓库，同样受这些规范检查；规范副本是否一致请用工具 14 单独核对。",
         ),
     ],
     related=["14. 项目规范副本一致性", "8. 清理编译产物", "10. 本机信息扫描"],
@@ -948,17 +963,17 @@ _add(
     title="10. 本机信息扫描",
     lead="提交前最后一道关：扫一遍暂存内容里有没有本机路径、用户名、密钥、专有词。",
     entry="信息安全与提交 → 卡片「本机信息扫描」→ 执行（默认只扫已跟踪文件）",
-    cli="python tools/check_sensitive/check_sensitive.py",
+    cli="python -X utf8 WorkingTools/tools/check_sensitive/check_sensitive.py",
     image="tool-10.png",
     caption="只有一个勾选项；不勾就扫暂存区，勾了就扫全部已跟踪文件。",
     when=[
         "准备把笔记仓库推到公开 GitHub 之前。",
         "写脚本时手滑写了绝对路径，想全库查一遍。",
-        "想知道 <code>.sensitive-words.txt</code> 里的词有没有漏进某个文件。",
+        "想知道 <code>~/.workbuddy/sensitive/words.txt</code> 里的词有没有漏进某个文件。",
     ],
     steps=[
         "勾「只扫已跟踪文件」适合全量体检；不勾则只扫暂存区（提交那一刻的检查就是它）。",
-        "执行。有命中会列出文件、类别、内容片段。",
+        "执行。有命中只报告命中计数，原文已隐藏（不列出文件、类别或内容片段）。",
         "按提示改写：本机路径换成 <code>%USERPROFILE%</code> 之类，密钥删掉，配置文件进 <code>.gitignore</code>。",
     ],
     fields=[
@@ -967,17 +982,17 @@ _add(
             "勾上扫全部已跟踪文件（慢一些但更全）；不勾只扫 <code>git diff --cached</code>。",
         ),
     ],
-    cli_more="""python tools/check_sensitive/check_sensitive.py --tracked
-python tools/check_sensitive/check_sensitive.py --dir 某目录""",
+    cli_more="""python -X utf8 WorkingTools/tools/check_sensitive/check_sensitive.py --tracked
+python -X utf8 WorkingTools/tools/check_sensitive/check_sensitive.py --dir 某目录""",
     data=[
         (
             "词表",
-            "<code>tools/check_sensitive/_sensitive-words.txt</code>（可用 <code>.sensitive-words.txt</code> 逐级追加）",
+            "<code>~/.workbuddy/sensitive/words.txt</code>（可用环境变量 <code>SENSITIVE_TABLE_DIR</code> 改目录）",
         ),
         ("钩子模板", "<code>tools/check_sensitive/pre-commit</code>"),
         ("钩子安装位置", "各仓库的 <code>.git/hooks/pre-commit</code>"),
     ],
-    warn="扫描输出里会带命中的原文片段。若要贴给别人看，先把路径与用户名打码。",
+    warn="扫描输出只报告命中计数，原文已隐藏；若自行查看命中内容，贴出前仍须把路径与用户名打码。",
     qa=[
         (
             "钩子明明装了，提交却没被拦？",
@@ -996,7 +1011,7 @@ python tools/check_sensitive/check_sensitive.py --dir 某目录""",
         ),
         (
             "我能自己加要拦的词吗？",
-            "可以。在仓库根或任意上级目录放 <code>.sensitive-words.txt</code>，一行一个词，脚本会逐级合并。",
+            "可以。编辑 <code>~/.workbuddy/sensitive/words.txt</code>（或用 <code>SENSITIVE_TABLE_DIR</code> 指向目录下的 <code>words.txt</code>），格式见 <code>tools/sensitive_scan/README.md</code>。",
         ),
         (
             "<code>git commit --no-verify</code> 会跳过吗？",
@@ -1014,13 +1029,13 @@ _add(
     title="11. 配置路径检查与修复",
     lead="本机扩展已配置时，检查各工具配置里的路径。修改请从命令行显式运行。",
     entry="信息安全与提交 → 卡片「配置路径检查与修复」→ 执行",
-    cli="python tools/sync_paths/sync_paths.py --check",
+    cli="python -X utf8 WorkingTools/tools/sync_paths/sync_paths.py --check",
     image="tool-11.png",
-    caption="没有参数，直接执行；每条形如「[OK] symbols.conf:6 root = …」。",
+    caption="面板固定执行 --check（只读）；每条形如「[OK] symbols.conf:6 root = …」。",
     when=[
         "把整个工作区搬到另一个盘或另一台机器之后。",
         "工具提示「笔记根目录不存在」，但目录明明在。",
-        "不确定 <code>manager.conf</code> / <code>symbols.conf</code> / <code>progress.conf</code> 里的路径哪个是坏的。",
+        "不确定 <code>manager.conf</code> / <code>symbols.conf</code> / <code>progress/workbench_local.json</code> 里的路径哪个是坏的。",
     ],
     steps=[
         "直接执行。默认只检查，不改任何文件。",
@@ -1030,13 +1045,13 @@ _add(
     fields=[
         ("无表单字段", "面板直接执行 <code>--check</code>。"),
     ],
-    cli_more="""python tools/sync_paths/sync_paths.py --check    # 只检查
-python tools/sync_paths/sync_paths.py --write    # 检查并修复""",
+    cli_more="""python -X utf8 WorkingTools/tools/sync_paths/sync_paths.py --check    # 只检查
+python -X utf8 WorkingTools/tools/sync_paths/sync_paths.py --write    # 检查并修复""",
     data=[
         (
             "检查的配置",
             "<code>symbols/symbols.conf</code>、<code>manager/manager.conf</code>、"
-            "<code>progress/progress.conf</code>",
+            "<code>progress/workbench_local.json</code>",
         ),
         (
             "配置文件位置",
@@ -1050,7 +1065,9 @@ python tools/sync_paths/sync_paths.py --write    # 检查并修复""",
         ),
         (
             "修复会不会把别的键也改掉？",
-            "只改它认识的那几个键（笔记根、模板路径、cwl 路径），其余行原样保留。",
+            "只改它认识的那几个键（各配置的笔记根与模板路径），其余内容不动；"
+            "<code>workbench_local.json</code> 只更新 <code>root</code> 并按标准 JSON 重排缩进，其余键值不变；"
+            "另会检查和修复 <code>.cwl_source</code> 引用。",
         ),
         ("配置里留空的值算不算失效？", "不算。留空表示「用默认值」，工具会跳过。"),
         (
@@ -1068,7 +1085,7 @@ _add(
     title="12. 提交本工具集",
     lead="把 <code>WorkingTools/</code> 这个仓库 add → commit → push。默认预演，看到文件清单再决定。",
     entry="信息安全与提交 → 卡片「提交本工具集」→ 填说明 → 执行",
-    cli="python tools/commit/commit.py",
+    cli="python -X utf8 WorkingTools/tools/commit/commit.py",
     when=[
         "改完工具代码或文档，要把工具集本身同步到 GitHub。",
         "想确认这次改动到底涉及多少文件。",
@@ -1086,9 +1103,9 @@ _add(
         ("提交范围", "单个普通相对路径。留空使用整个仓库。"),
         ("确认提交并推送", "关闭预演后，实际执行前需要主动勾选。"),
     ],
-    cli_more="""python tools/commit/commit.py --dry-run
-python tools/commit/commit.py 'fix: 修 xx'
-python tools/commit/commit.py --log 'feat: 加了 xx'""",
+    cli_more="""python -X utf8 WorkingTools/tools/commit/commit.py --dry-run
+python -X utf8 WorkingTools/tools/commit/commit.py 'fix: 修 xx'
+python -X utf8 WorkingTools/tools/commit/commit.py 'feat: 加了 xx' --log""",
     data=[
         ("被提交的仓库", "程序目录（<code>WorkingTools/</code>）这个 git 仓库"),
         ("CHANGELOG", "程序目录下的 <code>CHANGELOG.md</code>"),
@@ -1119,9 +1136,9 @@ _add(
     no=13,
     group="素材与转写",
     title="13. 视频转文字",
-    lead="给一个视频链接，优先取字幕；没有字幕就用本地 whisper 转写。产物按合集归档，可断点续做。",
+    lead="给一个视频链接，默认只取字幕；无字幕默认停止，显式 auto/whisper 或 --force-whisper 才走本地 whisper 转写。产物按合集归档，可断点续做。",
     entry="素材与转写 → 卡片「视频转文字」→ 选操作 → 执行",
-    cli="python tools/video2text/video2text.py",
+    cli="python -X utf8 WorkingTools/tools/video2text/video2text.py",
     image="tool-13.png",
     caption="默认操作是「列出合集」（只读）；选「转写视频」才会露出二十来项参数。",
     when=[
@@ -1143,18 +1160,18 @@ _add(
         ("视频地址", "BV 号或完整链接。"),
         (
             "取源方式",
-            "默认（先字幕后 whisper）/ subtitles（只要字幕）/ auto / whisper（强制转写）。",
+            "默认（只取字幕，无字幕停止）/ subtitles（只要字幕）/ auto（无字幕时转写）/ whisper（强制转写）。",
         ),
         ("whisper 模型", "默认 medium。换 small 更快、更糊。"),
         ("设备 / 计算精度", "CPU 用 int8；有 N 卡可试 cuda + float16。"),
         ("忽略字幕强制转写", "字幕质量差时用。"),
-        ("保留音频", "转完留着音频文件；默认删除。"),
+        ("保留音频", "默认保留；取消勾选则传 <code>--drop-audio</code> 删除。"),
         ("强制重做", "连已成功的一起重做，用于换模型重转。"),
     ],
-    cli_more="""python tools/video2text/video2text.py --collections
-python tools/video2text/video2text.py BV1xx411c7mD
-python tools/video2text/video2text.py --only-failed
-python tools/video2text/video2text.py --export-collection 合集ID --export-to out.zip""",
+    cli_more="""python -X utf8 WorkingTools/tools/video2text/video2text.py --collections
+python -X utf8 WorkingTools/tools/video2text/video2text.py BV1xx411c7mD
+python -X utf8 WorkingTools/tools/video2text/video2text.py --only-failed
+python -X utf8 WorkingTools/tools/video2text/video2text.py --export-collection 合集ID --export-to out.zip""",
     data=[
         (
             "模型 / cookie / 浏览器档案 / 转写产物",
@@ -1200,7 +1217,7 @@ _add(
     title="14. 项目规范副本一致性",
     lead="比对工作区根的 <code>项目规范.md</code> 与副本 <code>.workbuddy/refs/REF-spec.md</code> 是否逐字节一致，并把原件同步过去。",
     entry="信息安全与提交 → 卡片「项目规范副本一致性」→ 选模式 → 执行",
-    cli="python tools/spec_sync/spec_sync.py",
+    cli="python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py",
     image="tool-14.png",
     caption="三档模式：只检查 / 直接同步 / 防呆同步。",
     when=[
@@ -1216,8 +1233,8 @@ _add(
     fields=[
         ("模式", "只检查 / 直接同步 / 防呆同步（先比对再写，推荐）。"),
     ],
-    cli_more="""python tools/spec_sync/spec_sync.py --check
-python tools/spec_sync/spec_sync.py --sync --safe""",
+    cli_more="""python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py --check
+python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py --sync --safe""",
     data=[
         ("原件", "工作区根的 <code>项目规范.md</code>"),
         (
@@ -1255,7 +1272,7 @@ _add(
     title="15. PDF 转正",
     lead="为横躺的课件 PDF 裁白边并转成 16:9，无需重新编码。默认只预演。",
     entry="PDF 处理 → 卡片「PDF 转正」→ 选文件或目录 → 执行",
-    cli="python tools/pdf-upright/pdf_upright.py",
+    cli="python -X utf8 WorkingTools/tools/pdf-upright/pdf_upright.py",
     image="tool-15.png",
     caption="图为旧版界面。当前选项名称见下文。",
     when=[
@@ -1287,9 +1304,9 @@ _add(
         ),
         ("预演（不真的转）", "默认开。只报告每份的判断，不写文件。"),
     ],
-    cli_more="""python tools/pdf-upright/pdf_upright.py 某课件.pdf
-python tools/pdf-upright/pdf_upright.py School/Exam -r -o D:/输出目录
-python tools/pdf-upright/pdf_upright.py 某课件.pdf --in-place""",
+    cli_more="""python -X utf8 WorkingTools/tools/pdf-upright/pdf_upright.py 某课件.pdf
+python -X utf8 WorkingTools/tools/pdf-upright/pdf_upright.py School/Exam -r -o D:/输出目录
+python -X utf8 WorkingTools/tools/pdf-upright/pdf_upright.py 某课件.pdf --in-place""",
     data=[
         (
             "原件备份",
@@ -1302,8 +1319,10 @@ python tools/pdf-upright/pdf_upright.py 某课件.pdf --in-place""",
     qa=[
         (
             "提示「当前 Python 里没有 PyMuPDF」",
-            "本机工具 venv 里装了它，正常不会出现。若真出现，说明面板找错了解释器：在设置页确认「工具解释器」，"
-            "或用环境变量 <code>PDF_UPRIGHT_PYTHON</code> 指一个装了 pymupdf 的 python。",
+            "本机工具 venv 里装了它，正常不会出现。若真出现，说明面板找错了解释器：用环境变量 "
+            "<code>PDF_UPRIGHT_PYTHON</code> 指一个装了 pymupdf 的 python，"
+            "用带 PySide6 的工具解释器（如 <code>%USERPROFILE%\\.workbuddy\\binaries\\python\\envs\\default\\Scripts\\python.exe</code>，"
+            "或 <code>PANEL_PYTHON</code> 指定的解释器）运行 <code>WorkingTools/src/panel_qt.py --selftest</code> 查看工具解释器。",
         ),
         (
             "有些页没转，有些转了",
@@ -1329,7 +1348,7 @@ _add(
     title="16. 笔记目录监测",
     lead="按设定间隔报告选定笔记仓库的本地变更。",
     entry="运行监测 → 卡片「笔记目录监测」→ 选仓库与间隔 → 执行",
-    cli="python tools/watch-notes/watch_notes.py",
+    cli="python -X utf8 WorkingTools/tools/watch-notes/watch_notes.py",
     when=[
         "写作过程中查看一个仓库新增、修改或待处理的文件。",
     ],
@@ -1342,7 +1361,7 @@ _add(
         ("检测间隔", "多久看一次改动，最小 10 秒。"),
         ("只跑一轮", "默认开。测行为时用，长期跑要关。"),
     ],
-    cli_more="""python tools/watch-notes/watch_notes.py --dir <笔记名> --once""",
+    cli_more="""python -X utf8 WorkingTools/tools/watch-notes/watch_notes.py --dir <笔记名> --once""",
     data=[
         (
             "状态与日志",
@@ -1367,7 +1386,7 @@ for _number, _slug, _group, _name, _command, _summary in [
         "17-doc-audit",
         "信息安全与提交",
         "文档体检",
-        'tools/doc_audit/doc_audit.py --root "<工作区>"',
+        'WorkingTools/tools/doc_audit/doc_audit.py --root "<工作区>"',
         "核查文档、共享样式、登记和审核记录。",
     ),
     (
@@ -1375,7 +1394,7 @@ for _number, _slug, _group, _name, _command, _summary in [
         "18-sensitive-scan",
         "信息安全与提交",
         "敏感词扫描",
-        'tools/sensitive_scan/scan.py --audit "<工作区>"',
+        'WorkingTools/tools/sensitive_scan/scan.py --audit "<工作区>"',
         "只读扫描工作区，使用配置的扫描判据。",
     ),
     (
@@ -1383,23 +1402,23 @@ for _number, _slug, _group, _name, _command, _summary in [
         "19-doc-hygiene",
         "信息安全与提交",
         "文档卫生",
-        'tools/doc-hygiene/doc_hygiene.py --root "<工作区>"',
-        "检查过时引用、文档风格和检查点。",
+        "WorkingTools/tools/doc-hygiene/doc_hygiene.py --root \"<工作区>\"",
+        "只读检查过时引用、文档风格和检查点积压；修复、常驻与清理走命令行 --fix / --watch / --fix --prune-checkpoints。",
     ),
     (
         20,
         "20-materials-check",
         "素材与转写",
         "素材核对",
-        'tools/materials_check/materials_check.py --root "<工作区>"',
-        "核查登记、目录和审核依据，按需检查原书页眉。",
+        'WorkingTools/tools/materials_check/materials_check.py --root "<工作区>"',
+        "核对图数与 TOC 全集；页眉需勾选（需 PDF，并附带新鲜度检查），--all/--disk 走命令行。",
     ),
     (
         21,
         "21-terms",
         "创建与维护",
         "术语体检",
-        "tools/terms/terms.py lint",
+        "WorkingTools/tools/terms/terms.py lint",
         "核对术语表结构和内容。需要工作区术语层脚本。",
     ),
 ]:

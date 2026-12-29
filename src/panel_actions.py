@@ -655,6 +655,8 @@ def _build_video2text(record):
         args.append("--force-whisper")
     if record["keep_audio"]:
         args.append("--keep-audio")
+    else:
+        args.append("--drop-audio")
     if record["no_vad"]:
         args.append("--no-vad")
     if record["no_cookies"]:
@@ -741,7 +743,8 @@ def _build_terms(record):
 SPECS = {
     "3": {
         "title": "符号库管理",
-        "desc": "在模板内维护符号，或刷新 TeXstudio 补全。跨书分发请先用 preamble_sync 生成计划。",
+        "desc": "在模板内维护符号，或刷新 TeXstudio 补全。跨书分发请先用 preamble_sync 生成计划。"
+        "「提取到档案」「引入新记号」执行即写盘，其余操作需勾选「真正写入」。",
         "fields": [
             {
                 "key": "action",
@@ -794,7 +797,7 @@ SPECS = {
             },
             {
                 "key": "write",
-                "label": "真正写入（默认仅预览）",
+                "label": "真正写入（仅回填、刷新补全、删除）",
                 "type": "check",
                 "default": False,
                 "danger": True,
@@ -832,7 +835,7 @@ SPECS = {
     },
     "13": {
         "title": "视频转文字",
-        "desc": "字幕优先，没有字幕时用本地 whisper 转写。",
+        "desc": "默认只取字幕；无字幕默认停止，显式 auto/whisper 或 --force-whisper 才走本地 whisper 转写。",
         "fields": [
             {
                 "key": "op",
@@ -945,7 +948,7 @@ SPECS = {
                 "key": "keep_audio",
                 "label": "保留音频",
                 "type": "check",
-                "default": False,
+                "default": True,
                 "show_if": ("op", "转写视频"),
             },
             {
@@ -1291,7 +1294,7 @@ SPECS = {
     },
     "9": {
         "title": "仓库体检",
-        "desc": "检查规范副本、误跟踪的编译产物、是否有未提交改动。",
+        "desc": "检查 .gitignore/.gitattributes、误跟踪的编译产物与本机文件、未提交改动与上游；规范副本用工具 14。",
         "fields": [
             {
                 "key": "area",
@@ -1329,7 +1332,7 @@ SPECS = {
     },
     "11": {
         "title": "配置路径检查与修复",
-        "desc": "检查配置里的路径是否有效，并按需修复。没有参数，直接跑即可。",
+        "desc": "只读检查配置里的路径是否有效（固定传 --check）；修复请在命令行加 --write。",
         "fields": [],
         "build": _build_sync_paths,
         "result": {
@@ -1497,7 +1500,7 @@ SPECS = {
     },
     "20": {
         "title": "素材核对",
-        "desc": "检查登记、目录和审核依据的新鲜度，也可核对原书页眉。",
+        "desc": "默认核对登记与目录；页眉需勾选（需 PDF，并附带新鲜度检查）；--all、--disk 与单独 --fresh 走命令行。",
         "fields": [
             {
                 "key": "book",

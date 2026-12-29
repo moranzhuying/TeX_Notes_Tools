@@ -1,6 +1,6 @@
 # symbols.py
 
-符号库管理面板：维护 `preamble/macros.tex` 中的自定义宏（提取、回填、删除、修改），并同步到各笔记与 TeXStudio 补全文件 `custom.cwl`。
+符号库管理面板：维护模板 `preamble/macros.tex` 中的自定义宏（提取、回填、删除、修改），并刷新 TeXStudio 补全文件 `custom.cwl`；跨书分发只显示差异计划，由 `preamble_sync.py plan/apply` 执行。
 
 ## 运行
 
@@ -8,7 +8,7 @@
 python symbols.py
 ```
 
-不带参数进入交互面板；带参数直接执行对应操作，需配合 `--write` 才写盘，否则只预览。
+不带参数进入交互面板；带参数直接执行对应操作。回填、刷新补全、删除由 `--write` 控制写入，不加时只预览；`--extract` 与 `--add-name` 执行即写盘，不受 `--write` 门控。
 
 ## 面板选项
 
@@ -32,11 +32,11 @@ python symbols.py
 
 ### 选项 3：提取符号
 
-比对各笔记的 `preamble/macros.tex` 与模板，把笔记中有而模板没有的符号收集到 `symbols_extract.json`，供选项 4 回填。只比对 `[模块 VI]` 范围内的定义；档案结构为 `{子文件夹: {年-月-日: {命令名: 定义行}}}`，同日重复提取会覆盖当日同名条目。多本笔记给出同名但定义不同的符号时，档案记录按笔记名字母序先遇到的一份，需先人工统一。本选项只写档案，不改 `preamble/macros.tex`。
+比对各笔记的 `preamble/macros.tex` 与模板，把笔记中有而模板没有的符号收集到 `symbols_extract.json`，供选项 4 回填。只比对 `[模块 VI]` 范围内的定义；档案结构为 `{子文件夹: {年-月-日: {命令名: 定义行}}}`，同日重复提取会覆盖当日同名条目。多本笔记给出同名但定义不同的符号时，档案记录按笔记名字母序先遇到的一份，需先人工统一。本选项执行后立即写入提取档案，不改 `preamble/macros.tex`，也不经 `--write` 门控。
 
 ### 选项 4：回填提取的符号
 
-把 `symbols_extract.json` 中的符号写入模板 `preamble/macros.tex` 的 `[模块 VI]`，补来源注释（`提取自 <笔记名>-<年-月-日>`），并刷新 `custom.cwl`。档案为空时先询问是否立即执行提取。已存在于模板且标注过来源的符号不重复处理；回填位置在 `[模块 VI]` 末尾，写前在样式目录外备份符号源并打印备份路径。回填按笔记比对结果同步各笔记的 `preamble/macros.tex`；需要同步同源组时使用 `preamble_sync.py` 的计划与应用流程。重启 TeXStudio 后新符号生效。
+把 `symbols_extract.json` 中的符号写入模板 `preamble/macros.tex` 的 `[模块 VI]`，补来源注释（`提取自 <笔记名>-<年-月-日>`），并刷新 `custom.cwl`。档案为空时先询问是否立即执行提取。已存在于模板且标注过来源的符号不重复处理；回填位置在 `[模块 VI]` 末尾，写前在样式目录外备份符号源并打印备份路径。回填只改模板与 `custom.cwl`，随后显示各笔记与模板的差异计划；同源样式同步使用 `preamble_sync.py plan/apply`，不直接写各笔记。重启 TeXStudio 后新符号生效。
 
 ### 选项 5：检验与管理
 
@@ -52,11 +52,11 @@ python symbols.py
 
 ### 选项 6：引入新的记号
 
-依次输入命令名（只允许字母）、定义与可选注释，再选择所属子段（`[模块 VI]` 的编号子段、新建子段或不分段追加到末尾）。命令名已存在时询问是否覆盖，确认后在原位置替换定义；属于 LaTeX 内核已有命令（如 `\H`、`\i`、`\d`、`\b`、`\P`、`\S`、`\aa`、`\Re`、`\Im`、`\aleph`、`\emptyset`、`\infty` 等，名单见脚本 `LATEX_KERNEL`）时自动改用 `\renewcommand`，避免整书编译因重复定义中断。宏包提供的命令（如 `\varnothing`、`\square`）不在内核名单内，如遇冲突需手工改为 `\renewcommand`。写入模板后同步到各子文件夹的 `preamble/macros.tex` 并刷新 `custom.cwl`，重启 TeXStudio 生效。
+依次输入命令名（只允许字母）、定义与可选注释，再选择所属子段（`[模块 VI]` 的编号子段、新建子段或不分段追加到末尾）。命令名已存在时询问是否覆盖，确认后在原位置替换定义；属于 LaTeX 内核已有命令（如 `\H`、`\i`、`\d`、`\b`、`\P`、`\S`、`\aa`、`\Re`、`\Im`、`\aleph`、`\emptyset`、`\infty` 等，名单见脚本 `_LATEX_KERNEL`）时自动改用 `\renewcommand`，避免整书编译因重复定义中断。宏包提供的命令（如 `\varnothing`、`\square`）不在内核名单内，如遇冲突需手工改为 `\renewcommand`。写入模板并刷新 `custom.cwl`，同时显示各笔记与模板的差异计划；同源样式分发用 `preamble_sync.py plan/apply`，不直接写各笔记。重启 TeXStudio 生效。
 
 ### 补全排除名单
 
-脚本中的 `CWL_SKIP = {"H"}` 控制只保留在符号库、不写入 `custom.cwl` 的符号；当前排除 `\H`，因为 TeXStudio 内置补全已有该项。刷新时打印跳过数量。
+脚本中的 `_CWL_SKIP = {"H"}` 控制只保留在符号库、不写入 `custom.cwl` 的符号；当前排除 `\H`，因为 TeXStudio 内置补全已有该项。刷新时打印跳过数量。
 
 ## 命令行模式
 
@@ -66,10 +66,10 @@ python symbols.py
 | `--merge` | 回填：各笔记到模板 |
 | `--cwl` | 刷新 TeXStudio 补全 |
 | `--distribute` | 比较各笔记与模板并给出分发入口 |
-| `--extract` | 提取各笔记的新符号到提取档案 |
+| `--extract` | 提取各笔记的新符号到提取档案（执行即写档案，不受 `--write` 门控） |
 | `--drop NAME ...` | 从模板删除指定符号，删除前报告正文引用与库内调用方 |
-| `--add-name` / `--add-def` / `--add-comment` / `--add-overwrite` | 引入新记号并覆盖同名定义 |
-| `--write` | 真正写入；不加时只预览 |
+| `--add-name` / `--add-def` / `--add-comment` / `--add-overwrite` | 引入新记号并覆盖同名定义（执行即写模板并刷新补全，不受 `--write` 门控） |
+| `--write` | 真正写入；不加时只预览，控制 `--merge` / `--cwl` / `--drop` / `--all` |
 | `--root` / `--template` / `--cwl-path` | 覆盖根目录、符号来源与补全文件路径 |
 
 ```bash
@@ -77,4 +77,4 @@ python symbols.py --all --write
 python symbols.py --drop alt dr --write
 ```
 
-改动符号库后使用 `--all --write` 同步模板、笔记与 `custom.cwl`，避免出现编译正常但编辑器提示未知命令的情况。重启 TeXStudio 后补全更新。
+改动符号库后使用 `--all --write` 回填模板、刷新 `custom.cwl` 并显示与各笔记的差异计划（不直接写各笔记）；同源样式跨书分发使用 `preamble_sync.py plan/apply`。重启 TeXStudio 后补全更新。

@@ -238,7 +238,7 @@ def _action_intro_summary(note, scope=None, assume_yes=False):
     print("=" * 62)
     if new_note is None:
         print(f"  × 无法导入 new_note.py：{_NEW_NOTE_IMPORT_ERROR}")
-        print("    请检查 WorkingTools/new_note/ 是否存在且无语法错误。")
+        print("    请检查 WorkingTools/tools/new_note/ 是否存在且无语法错误。")
         return 1
 
     if scope is None:

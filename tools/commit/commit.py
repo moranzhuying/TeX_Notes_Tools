@@ -556,7 +556,7 @@ def main():
     # --check：供 git 钩子（.git/hooks/pre-commit）调用，只检查不提交。
     # 必须在 chdir 之前处理：钩子触发时 cwd 是被提交的仓库，若先 chdir
     # 到
-    # WorkingTools/commit/，扫描的会是本工具集仓库的暂存区，
+    # WorkingTools/tools/commit/，扫描的会是本工具集仓库的暂存区，
     # 防泄露实际失效。
     if argv == ["--check"]:
         return 0 if _confirm_scan() else 1

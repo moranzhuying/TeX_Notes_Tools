@@ -4,13 +4,15 @@
 
 ## 用法
 
+以下命令均从工作区根运行：
+
 ```bash
-python outline_tool.py
-python outline_tool.py --check <大纲.md>
-python outline_tool.py --check <大纲.md> --write-levels
-python outline_tool.py --export <笔记目录> [输出.md]
-python outline_tool.py --from-text <清单.txt> [输出.md]
-python outline_tool.py --from-text <清单.txt> --levels textbook
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --check <大纲.md>
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --check <大纲.md> --write-levels
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --export <笔记目录> [输出.md]
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --from-text <清单.txt> [输出.md]
+python -X utf8 WorkingTools/tools/outline_tool/outline_tool.py --from-text <清单.txt> --levels textbook
 ```
 
 总面板选项 6 进入本工具。
@@ -34,7 +36,7 @@ python outline_tool.py --from-text <清单.txt> --levels textbook
 - 被 `%` 注释掉的章仍纳入结果并单独提示条数，因为它们通常是尚未写出的章。
 - 中译名读不到时只写目录名，并在末尾汇总缺少处数。
 - 单个静态输入命令后带额外排版字符时保留目录项并提示核对原行；章内 `5_Appendix` 等存量目录保留数字前缀，资料编号按附录计算。
-- 用 `python -X utf8 tools/new_note/roundtrip_check.py` 核对大纲往返。目录型目以及只存在于台账中的节级、附录级记录单列；目级编号缺失、无法解释的路径差异或同路径缺文件返回 1，未找到指定书返回 2。导出结果只供核对，不能直接用于重建目录型目。
+- 用 `python -X utf8 WorkingTools/tools/new_note/roundtrip_check.py` 核对大纲往返。目录型目以及只存在于台账中的节级、附录级记录单列；目级编号缺失、无法解释的路径差异或同路径缺文件返回 1，未找到指定书返回 2。导出结果只供核对，不能直接用于重建目录型目。
 - 写入后立即回读校验，导出的 Markdown 必须能重新解析出同一份文件清单。
 
 **校验**：核对 `levels:` 与标题层数是否一致；缺失或冲突时按结构推断并说明依据，然后列出元信息、层级模式、顶层节点数及将生成的完整文件清单。

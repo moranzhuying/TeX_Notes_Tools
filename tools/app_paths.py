@@ -8,15 +8,15 @@
 
 **安装**（程序装在 `Program Files` 或 `%LOCALAPPDATA%\\Programs`）
     程序目录只读，配置进 `%APPDATA%`、大件进 `%LOCALAPPDATA%`，
-    工作区由 `_config.json` 指定。
+    工作区由 `config.json` 指定。
 
 判定顺序：环境变量 `LATEX_TOOLBOX_PORTABLE` → 程序目录下的
-`_portable.flag`
+`portable.flag`
 → 程序目录的父级是否像个工作区（有 `Learning/LaTeXNotes` 或
 `Learning/LaTeXTemplate`）。
 读配置不会反过来影响这个判定，避免自引用。
 
-本模块不 import 任何工具代码：18 个工具都从它取路径，它自己必须最轻。
+本模块不 import 任何工具代码：各面板工具都从它取路径，它自己必须最轻。
 """
 
 import json

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """doc_audit.py — 文档层体检。
 
-把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。十项：
+把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。十三项：
 
 1. `spec_copy` `项目规范.md` 与 `.workbuddy/refs/REF-spec.md`
    是否同一份（sha256）。
@@ -22,7 +22,7 @@
    `证明位置与待补事项` 是否取规范词表。
 9. `checkpoints` `.workbuddy/checkpoints/*.md` 是否七节齐全、≤100 行、
    抬头元信息合规。
-10. `readme_order` 11 本笔记 README 五节序与 Exam 八门课程 README
+10. `readme_order` 11 本笔记 README 六节序与 Exam 八门课程 README
     四节序是否合规。
 11. `template_docs` 五套 LaTeX 模板的现行链接、入口、命令和文档格式。
 12. `encoding` 活文档与工具脚本是否为 UTF-8 无 BOM、LF。
@@ -85,7 +85,7 @@ _CHECKPOINT_SECTIONS = [
     "关键文件",
     "下一步",
 ]
-_BOOK_README_SECTIONS = ["简介", "构建与提交", "项目结构", "文档", "说明与限制"]
+_BOOK_README_SECTIONS = ["简介", "构建与提交", "项目结构", "文档", "说明与限制", "变更记录"]
 _EXAM_README_SECTIONS = ["考试信息", "材料", "文件结构", "关联"]
 _PENDING_OK = ("未检查", "无")
 _PENDING_PREFIX = ("待核对：", "已裁决：")
@@ -119,7 +119,7 @@ def _books(root: Path) -> list[Path]:
     判据是「有 Materials 或 Content」**且**「在自己仓库根上是 git
     仓库」：
     `Learning/LaTeXNotes/` 下除十一本笔记外还放着模板的可运行副本（
-    `Daily_Memo` 是
+    `Old_Note_Copy` 是
     Math-Article-Writing-Template 的副本，有 Content 但无 Materials、无
     `.git`），
     它不是笔记，算进分母会让规范 2.1 的覆盖检查永远对不上。
@@ -173,7 +173,7 @@ def _check_limits(root: Path, rep: _Report) -> None:
 # 3 preamble 分组
 #: `preamble/` 全量同步只适用于「十一本数学笔记 +
 #: Learning/LaTeXTemplate/Math-Note」共 12 份。
-#: Beamer、Math-Article-Writing 及其副本 `Daily_Memo` 是分叉版本，
+#: Beamer、Math-Article-Writing 及其副本 `Old_Note_Copy` 是分叉版本，
 #: 不参与同步，
 #: 所以这里按「同源主组是否恰好覆盖笔记集 + Math-Note」判，
 #: 不写死总份数——
@@ -586,7 +586,7 @@ def _build_fixture(root: Path) -> None:
             (path / name).write_text(f"# {name}\n", encoding="utf-8")
         (path / "README.md").write_text(
             "# README\n\n## 简介\nx\n\n## 构建与提交\nx\n\n## 项目结构\nx\n\n"
-            "## 文档\nx\n\n## 说明与限制\nx\n",
+            "## 文档\nx\n\n## 说明与限制\nx\n\n## 变更记录\nx\n",
             encoding="utf-8",
         )
         (path / "A_Content.md").write_text(
@@ -631,7 +631,7 @@ def _build_fixture(root: Path) -> None:
         (data / "preamble").mkdir(parents=True)
         (data / "preamble/macros.tex").write_text("fork-" + name, encoding="utf-8")
     # 非笔记目录：模板副本，有 Content 但没有 Materials、不是 git 仓库
-    copy = root / "Learning/LaTeXNotes/Daily_Memo"
+    copy = root / "Learning/LaTeXNotes/Old_Note_Copy"
     copy.mkdir(parents=True)
     (copy / "Content").mkdir()
     (copy / "preamble").mkdir()
@@ -867,10 +867,10 @@ def _self_test() -> int:
             lambda record: (record / "Learning/LaTeXNotes/B00/README.md").unlink(),
             "coverage",
         )
-        # 非笔记目录（Daily_Memo）不该进分母：把它算进去会让 1/1 变 1/2
+        # 非笔记目录（Old_Note_Copy）不该进分母：把它算进去会让 1/1 变 1/2
         inject(
             "非笔记目录被误算",
-            lambda record: (record / "Learning/LaTeXNotes/Daily_Memo/.git").mkdir(),
+            lambda record: (record / "Learning/LaTeXNotes/Old_Note_Copy/.git").mkdir(),
             "coverage",
         )
         inject(

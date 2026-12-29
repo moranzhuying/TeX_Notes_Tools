@@ -17,7 +17,7 @@ python repo_check.py --area tools --json  # 输出仓库状态、问题与提示
 | 检查 | 判据 | 归类 |
 |---|---|---|
 | `.gitignore` / `.gitattributes` | 文件存在 | 问题 |
-| 编译产物被跟踪 | `git ls-files` 出现 `.aux`、`.log`、`.out`、`.toc`、`.lof`、`.lot`、`.fls`、`.fdb_latexmk`、`.synctex.gz`、`.xdv`、`.listing`、`.nav`、`.snm`、`.vrb`、`.bbl`、`.blg`、`.dvi` | 问题 |
+| 编译产物被跟踪 | `git ls-files` 出现 `.aux`、`.log`、`.out`、`.toc`、`.lof`、`.lot`、`.fls`、`.fdb_latexmk`、`.synctex`、`.synctex.gz`、`.xdv`、`.listing`、`.nav`、`.snm`、`.vrb`、`.bbl`、`.blg`、`.dvi`、`.idx`、`.ind`、`.ilg`、`.run.xml`，或编译中被占用的 `*.synctex(<状态>)` | 问题 |
 | 本机或运行文件被跟踪 | `*.conf`、`.cwl_source`、`.sensitive-words.txt`、`*_extract.json`、`notes_tree.json`、`progress_marks.json`、路径含 `__pycache__` | 问题 |
 | 未提交改动 | 共用仓库状态模块的改动条目数 | 提示 |
 | 上游 | 当前分支配置的上游及与本地跟踪引用的领先、落后数量 | 提示 |

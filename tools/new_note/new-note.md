@@ -2,10 +2,12 @@
 
 不带参数进入交互引导，也可直接指定笔记名、模板与 Markdown 大纲。程序复制模板骨架、生成 TeX 目录、初始化 Git 并安装提交前钩子，然后尝试首次提交；默认只建本地仓库。命令行加 `--push` 或在交互引导中确认推送，会创建公开 GitHub 仓库并推送。`--dry-run` 只预览，不写入文件。
 
+以下命令均从工作区根运行：
+
 ```bash
-python new_note.py my-note --outline outline.md --abbreviation ABC
-python new_note.py my-note --outline outline.md --abbreviation ABC --dry-run
-python new_note.py my-note --outline outline.md --abbreviation ABC --intro --summary
+python -X utf8 WorkingTools/tools/new_note/new_note.py my-note --outline outline.md --abbreviation ABC
+python -X utf8 WorkingTools/tools/new_note/new_note.py my-note --outline outline.md --abbreviation ABC --dry-run
+python -X utf8 WorkingTools/tools/new_note/new_note.py my-note --outline outline.md --abbreviation ABC --intro --summary
 ```
 
 Qt 勾选「建好后申请公开发布」后先创建本地仓库，再列出待公开文件；输入完整账户名与仓库名并确认后才创建公开仓库并推送，取消后保留本地仓库。
@@ -79,9 +81,11 @@ python -X utf8 -B WorkingTools/tools/new_note/check_template.py
 
 ## 为已有笔记补骨架
 
+以下命令均从工作区根运行：
+
 ```bash
-python new_note.py --materials Integral_Theory --dry-run
-python new_note.py --materials Integral_Theory
+python -X utf8 WorkingTools/tools/new_note/new_note.py --materials Integral_Theory --dry-run
+python -X utf8 WorkingTools/tools/new_note/new_note.py --materials Integral_Theory
 ```
 
 补三类内容：每目缺少的 `images/` 占位、每节缺少的 `review.md`，以及重跑 `content_catalog.py` 刷新 `<缩写>_Content.md`。不新建 `record.md`；缺少台账会在输出中以 `!` 列出，交人工处理。缩写缺省时从 `<缩写>_Content.md` 文件名或 `Source.md` 的「项目资料标识」读取。`body.md` / `proof.md` 默认不补，需要时加 `--drafts`。不含 `Source.md` 的模板保持原层级流程；此功能不迁移已有笔记，也不删除既有正文。
