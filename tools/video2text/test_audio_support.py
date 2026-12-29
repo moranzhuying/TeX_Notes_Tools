@@ -1,13 +1,14 @@
 """完全离线的音频缓存回归测试。"""
+
 import contextlib
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from audio_support import download_audio_cached, drop_cached_audio
@@ -49,7 +50,9 @@ class AudioCacheTests(unittest.TestCase):
                 return {"id": "BV1Abc", "ext": "m4a"}
 
         self.addCleanup(patch.stopall)
-        patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=MockYDL)}).start()
+        patch.dict(
+            sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=MockYDL)}
+        ).start()
 
     def run_download(self, url=None, **kwargs):
         opts = {"nocookie": True, "browser": "edge", "cookies": None}
@@ -60,7 +63,9 @@ class AudioCacheTests(unittest.TestCase):
         first = self.run_download()
         self.assertEqual(first.read_bytes(), b"audio contents")
         with patch.dict(sys.modules, {"yt_dlp": None}):
-            again = self.run_download("http://m.bilibili.com/video/BV1Abc/?p=02&utm_source=x")
+            again = self.run_download(
+                "http://m.bilibili.com/video/BV1Abc/?p=02&utm_source=x"
+            )
         self.assertEqual(first, again)
         self.assertEqual(len(self.calls), 1)
         meta = json.loads((first.parent / "cache.json").read_text())
@@ -117,6 +122,7 @@ class AudioCacheTests(unittest.TestCase):
         def interrupt(path, url):
             path.with_suffix(".m4a.part").write_bytes(b"partial")
             raise KeyboardInterrupt
+
         self.action = interrupt
         with self.assertRaises(KeyboardInterrupt):
             self.run_download()
@@ -128,6 +134,7 @@ class AudioCacheTests(unittest.TestCase):
             self.assertEqual(path.with_suffix(".m4a.part").read_bytes(), b"partial")
             path.write_bytes(b"partial completed")
             return {"ext": "m4a"}
+
         self.action = resume
         result = self.run_download()
         self.assertEqual(self.calls[-1]["outtmpl"], old_template)
@@ -139,6 +146,7 @@ class AudioCacheTests(unittest.TestCase):
             path.with_suffix(".webm").write_bytes(b"old" * 5000)
             path.write_bytes(b"new")
             return {"ext": "m4a"}
+
         self.action = download
         self.assertEqual(self.run_download().read_bytes(), b"new")
 
@@ -146,6 +154,7 @@ class AudioCacheTests(unittest.TestCase):
         def download(path, url):
             path.with_suffix(".webm").write_bytes(b"old" * 5000)
             return {"ext": "m4a"}
+
         self.action = download
         with self.assertRaisesRegex(ValueError, "指定格式"):
             self.run_download()
@@ -153,9 +162,11 @@ class AudioCacheTests(unittest.TestCase):
 
     def test_failure_does_not_remove_previous_source(self):
         path = self.run_download()
+
         def fail(path, url):
             path.with_suffix(".m4a.part").write_bytes(b"partial")
             raise RuntimeError("模拟下载失败")
+
         self.action = fail
         with self.assertRaises(RuntimeError):
             self.run_download(self.URL.replace("p=2", "p=3"))
@@ -172,8 +183,12 @@ class AudioCacheTests(unittest.TestCase):
             self.run_download()
 
     def test_unsafe_extension_and_playlist_rejected(self):
-        for info in ({"ext": "../escape"}, {"ext": "m4a", "_type": "playlist"},
-                     {"ext": "m4a", "_type": "multi_video"}, None):
+        for info in (
+            {"ext": "../escape"},
+            {"ext": "m4a", "_type": "playlist"},
+            {"ext": "m4a", "_type": "multi_video"},
+            None,
+        ):
             self.action = lambda path, url, info=info: info
             with self.assertRaises(ValueError):
                 self.run_download()
@@ -192,6 +207,7 @@ class AudioCacheTests(unittest.TestCase):
     def test_symlink_staging_file_rejected_before_downloader(self):
         def fail(path, url):
             raise RuntimeError("暂停")
+
         self.action = fail
         with self.assertRaises(RuntimeError):
             self.run_download()
@@ -209,8 +225,10 @@ class AudioCacheTests(unittest.TestCase):
 
     def test_symbolic_link_guard_without_os_privilege(self):
         original = Path.is_symlink
+
         def simulated_link(path):
             return path.name == ".audio-cache" or original(path)
+
         with patch.object(Path, "is_symlink", simulated_link):
             with self.assertRaisesRegex(ValueError, "符号链接"):
                 self.run_download()
@@ -228,6 +246,7 @@ class AudioCacheTests(unittest.TestCase):
     def test_corrupt_staging_binding_rejected_before_download(self):
         def interrupt(path, url):
             raise KeyboardInterrupt
+
         self.action = interrupt
         with self.assertRaises(KeyboardInterrupt):
             self.run_download()
@@ -239,11 +258,14 @@ class AudioCacheTests(unittest.TestCase):
 
     def test_atomic_commit_failure_preserves_staging(self):
         import audio_support
+
         real_replace = audio_support.os.replace
+
         def replace(source, destination):
             if Path(destination).name == "ready":
                 raise OSError("模拟提交中断")
             return real_replace(source, destination)
+
         with patch.object(audio_support.os, "replace", side_effect=replace):
             with self.assertRaises(OSError):
                 self.run_download()
@@ -294,6 +316,7 @@ class AudioCacheTests(unittest.TestCase):
             print("secret signed URL")
             print("secret Cookie header", file=sys.stderr)
             raise RuntimeError("private failure")
+
         self.action = fail
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -310,20 +333,27 @@ class AudioCacheTests(unittest.TestCase):
             self.assertEqual(lock.read_text().strip(), str(os.getpid()))
             path.write_bytes(b"audio")
             return {"ext": "m4a"}
+
         self.action = download
         self.run_download()
 
     def test_cookie_policy(self):
         self.run_download(cookies="private.txt")
         self.assertNotIn("cookiefile", self.calls[-1])
-        self.run_download(self.URL.replace("p=2", "p=3"), nocookie=False, cookies="private.txt")
+        self.run_download(
+            self.URL.replace("p=2", "p=3"), nocookie=False, cookies="private.txt"
+        )
         self.assertEqual(self.calls[-1]["cookiefile"], "private.txt")
         self.run_download(self.URL.replace("p=2", "p=4"), nocookie=False)
         self.assertEqual(self.calls[-1]["cookiesfrombrowser"], ("edge",))
 
     def test_invalid_url_and_part_rejected_before_io(self):
-        for url in ("file:///tmp/audio", "https://user:pass@example.test/watch",
-                    self.URL + "&p=3", self.URL.replace("p=2", "p=0")):
+        for url in (
+            "file:///tmp/audio",
+            "https://user:pass@example.test/watch",
+            self.URL + "&p=3",
+            self.URL.replace("p=2", "p=0"),
+        ):
             with self.assertRaises(ValueError):
                 self.run_download(url)
         self.assertEqual(self.calls, [])

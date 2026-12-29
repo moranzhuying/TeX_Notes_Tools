@@ -1,7 +1,8 @@
-"""Regression tests using isolated, deliberately invalid logs and PDF headers."""
-from pathlib import Path
+"""使用隔离且故意无效的日志与 PDF 头做回归测试。"""
+
 import tempfile
 import unittest
+from pathlib import Path
 
 from template_check import ROOT, inspect
 
@@ -14,8 +15,11 @@ class LogTests(unittest.TestCase):
         self.pdf = self.log.with_suffix(".pdf")
 
     def read(self, line):
-        self.log.write_text(line + "\nOutput written on main.pdf (1 page).\n",
-                            encoding="utf-8", newline="")
+        self.log.write_text(
+            line + "\nOutput written on main.pdf (1 page).\n",
+            encoding="utf-8",
+            newline="",
+        )
         return inspect(self.log)
 
     def test_pdf(self):

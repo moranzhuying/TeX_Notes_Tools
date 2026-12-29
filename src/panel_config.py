@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-panel_config.py — 面板的持久化配置与内置帮助文本
+"""panel_config.py — 面板的持久化配置与内置帮助文本。
 
-配置存在 `WorkingTools/_panel_config.json`（打包后也在 exe 旁边），随时可删，删了回到默认。
+配置存在 `WorkingTools/_panel_config.json`（打包后也在 exe 旁边），
+随时可删，删了回到默认。
 放这里而不是散在 UI 代码里，是为了让「设置页」和「帮助页」都只管展示。
 """
+
 import json
 import sys
 import tempfile
-from pathlib import Path
 from copy import deepcopy
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import app_paths  # noqa: E402 —— 配置落点由它决定
@@ -21,14 +21,15 @@ CONFIG_PATH = app_paths.settings_file("_panel_config.json")
 #: 默认配置。新增项时在这里加默认值即可，旧配置文件会自动补齐。
 DEFAULTS = {
     # 外观
-    "theme": "auto",              # auto / dark / light
-    "font_scale": 0.0,            # 界面字号：0 = 跟随画面（按屏幕密度自动），或 0.85 ~ 1.5
+    "theme": "auto",  # auto / dark / light
+    "font_scale": 0.0,  # 界面字号：0 = 跟随画面（按屏幕密度自动），或 0.85 ~ 1.5
     # 行为
-    "confirm_danger": True,       # 破坏性操作执行前弹确认
-    "remember_columns": True,     # 记住表格列宽
+    "confirm_danger": True,  # 破坏性操作执行前弹确认
+    "remember_columns": True,  # 记住表格列宽
     # 记住的状态
     "last_group": "",
-    # {"工具号": [列宽, ...]}。键名从 columns 改过来：旧键里存的是老版本写死的
+    # {"工具号": [列宽, ...]}。键名从 columns 改过来：
+    # 旧键里存的是老版本写死的
     # 72px 默认值，和用户手拖的宽度混在一起分不出来，整批作废更干净。
     "column_widths": {},
 }
@@ -50,14 +51,20 @@ def load():
     return data
 
 
-def save(data):
+def _save(data):
     """原子替换设置文件，失败时保留上次成功保存的版本。"""
     candidate = None
     try:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
-                                         dir=CONFIG_PATH.parent, prefix="panel-", suffix=".tmp",
-                                         delete=False) as fh:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=CONFIG_PATH.parent,
+            prefix="panel-",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
             candidate = Path(fh.name)
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
@@ -77,14 +84,14 @@ def update(**kwargs):
     """改若干项并落盘。"""
     data = load()
     data.update(kwargs)
-    return save(data)
+    return _save(data)
 
 
-# ---------------------------------------------------------------- 内置帮助
+# 内置帮助
 
 #: 帮助正文（HTML 片段）。用 HTML 而非 Markdown：Qt 的 Markdown 解析器
 #: 只支持标题/粗体/代码块，列表与表格的样式几乎不可调。
-HELP_HTML = """
+_HELP_HTML = """
 <p class="lead">本面板汇总笔记写作与维护工具。左边按用途分组，
 右边是卡片，点卡片上的<b>打开</b>进工具页：选操作、填参数、点<b>执行</b>，
 结果直接显示在下方。</p>
@@ -138,10 +145,10 @@ HELP_HTML = """
 </ul>
 """
 
-HELP_TOOLS_LEAD = "下面按分组列出每个工具的用途。点工具名旁边的「打开」就是直接用。"
+_HELP_TOOLS_LEAD = "下面按分组列出每个工具的用途。点工具名旁边的「打开」就是直接用。"
 
 
-def tool_help_rows():
+def _tool_help_rows():
     """给帮助页用的工具清单表：[(分组, 名称, 说明)]。"""
     import panel_core as core
 

@@ -1,11 +1,12 @@
-"""Shared XeLaTeX runner. The caller provides a fresh, private output folder."""
+"""共用的 XeLaTeX 运行器；调用方提供全新的私有输出目录。"""
+
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
 
-def inspect_pass(log: Path) -> dict:
+def _inspect_pass(log: Path) -> dict:
     pdf = log.with_suffix(".pdf")
     errors = []
     text = ""
@@ -22,12 +23,16 @@ def inspect_pass(log: Path) -> dict:
         with pdf.open("rb") as stream:
             if stream.read(5) != b"%PDF-":
                 errors.append("PDF 文件头无效")
-    return {"errors": errors, "missing_characters": text.count("Missing character"),
-            "log": str(log), "pdf": str(pdf)}
+    return {
+        "errors": errors,
+        "missing_characters": text.count("Missing character"),
+        "log": str(log),
+        "pdf": str(pdf),
+    }
 
 
 def run_passes(engine, entry, cwd, out, count=2):
-    """Retain auxiliary files across passes but never accept a previous PDF/log."""
+    """多遍编译之间保留辅助文件，但不沿用上一次的 PDF 与日志。"""
     if count < 1:
         raise ValueError("至少需要一遍编译")
     log = out / Path(entry).with_suffix(".log").name
@@ -37,14 +42,24 @@ def run_passes(engine, entry, cwd, out, count=2):
         if log.exists() or pdf.exists():
             raise FileExistsError("输出目录中已有日志或 PDF")
         proc = subprocess.run(
-            [str(engine), "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape",
-             "-recorder", f"-output-directory={out}", str(entry)],
-            cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=600,
+            [
+                str(engine),
+                "-interaction=nonstopmode",
+                "-halt-on-error",
+                "-no-shell-escape",
+                "-recorder",
+                f"-output-directory={out}",
+                str(entry),
+            ],
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            timeout=600,
         )
         with (out / f"pass-{turn}.txt").open("xb") as stream:
             stream.write(proc.stdout)
-        step = inspect_pass(log)
+        step = _inspect_pass(log)
         step.update(number=turn, returncode=proc.returncode)
         steps.append(step)
         if step["errors"]:

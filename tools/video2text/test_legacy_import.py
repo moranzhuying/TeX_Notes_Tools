@@ -2,9 +2,9 @@
 
 import hashlib
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import legacy_import as legacy
@@ -21,20 +21,35 @@ class LegacyImportTests(unittest.TestCase):
         self.old.mkdir()
         self.progress_file = self.old / "progress.json"
         self.bvid = "BVexample123"
-        self.view = {"bvid": self.bvid, "title": "合集标题", "pages": [
-            {"page": n, "cid": 900000 + n, "part": f"公开第{n}集"} for n in range(1, 53)]}
+        self.view = {
+            "bvid": self.bvid,
+            "title": "合集标题",
+            "pages": [
+                {"page": index, "cid": 900000 + index, "part": f"公开第{index}集"}
+                for index in range(1, 53)
+            ],
+        }
         self.progress = {}
-        for n in range(1, 53):
-            directory = self.old / f"P{n:02d}"
+        for index in range(1, 53):
+            directory = self.old / f"P{index:02d}"
             directory.mkdir()
             path = directory / "transcript.txt"
-            path.write_text(f"# 来源：视频\n# 标题：公开第{n}集\n\n[00:00:01] 文字{n}\n", encoding="utf-8")
-            self.progress[str(n)] = {"ok": True, "title": f"历史第{n}集", "path": str(path),
-                                     "url": f"https://www.bilibili.com/video/{self.bvid}/?p={n}"}
+            path.write_text(
+                f"# 来源：视频\n# 标题：公开第{index}集\n\n[00:00:01] 文字{index}\n",
+                encoding="utf-8",
+            )
+            self.progress[str(index)] = {
+                "ok": True,
+                "title": f"历史第{index}集",
+                "path": str(path),
+                "url": f"https://www.bilibili.com/video/{self.bvid}/?p={index}",
+            }
         self.save()
 
     def save(self):
-        self.progress_file.write_text(json.dumps(self.progress, ensure_ascii=False), encoding="utf-8")
+        self.progress_file.write_text(
+            json.dumps(self.progress, ensure_ascii=False), encoding="utf-8"
+        )
 
     def run_import(self):
         return legacy.import_bili_parts(self.root, self.progress_file, self.view)
@@ -44,27 +59,40 @@ class LegacyImportTests(unittest.TestCase):
 
     def test_import_52_and_repeat_without_rewrite(self):
         first = self.run_import()
-        self.assertEqual((first["total"], first["written"], first["skipped"]), (52, 52, 0))
-        self.assertEqual((self.run_import()["written"], self.run_import()["skipped"]), (0, 52))
+        self.assertEqual(
+            (first["total"], first["written"], first["skipped"]), (52, 52, 0)
+        )
+        self.assertEqual(
+            (self.run_import()["written"], self.run_import()["skipped"]), (0, 52)
+        )
         state = self.state()
         self.assertEqual(len(state["episodes"]), 52)
-        self.assertEqual(state["collections"][first["collection_id"]]["selected_ids"], [
-            f"{self.bvid}-cid-{900000 + n}" for n in range(1, 53)])
-        for n in range(1, 53):
-            entry = state["episodes"][f"{self.bvid}-cid-{900000 + n}"]
-            content = Path(self.progress[str(n)]["path"]).read_bytes()
+        self.assertEqual(
+            state["collections"][first["collection_id"]]["selected_ids"],
+            [f"{self.bvid}-cid-{900000 + index}" for index in range(1, 53)],
+        )
+        for index in range(1, 53):
+            entry = state["episodes"][f"{self.bvid}-cid-{900000 + index}"]
+            content = Path(self.progress[str(index)]["path"]).read_bytes()
             self.assertEqual(entry["sha256"], hashlib.sha256(content).hexdigest())
             self.assertEqual((self.root / entry["path"]).read_bytes(), content)
             self.assertNotIn(str(self.old), json.dumps(entry))
 
     def test_preserve_other_collections_and_snapshot(self):
-        original = {"version": 1, "collections": {"other": {"title": "原合集", "episode_ids": [], "selected_ids": []}},
-                    "episodes": {}}
+        original = {
+            "version": 1,
+            "collections": {
+                "other": {"title": "原合集", "episode_ids": [], "selected_ids": []}
+            },
+            "episodes": {},
+        }
         manifest = self.root / legacy._MANIFEST
         manifest.write_text(json.dumps(original), encoding="utf-8")
         original_bytes = manifest.read_bytes()
         result = self.run_import()
-        self.assertEqual(self.state()["collections"]["other"], original["collections"]["other"])
+        self.assertEqual(
+            self.state()["collections"]["other"], original["collections"]["other"]
+        )
         self.assertEqual(Path(result["snapshot"]).read_bytes(), original_bytes)
         self.assertEqual(self.run_import()["skipped"], 52)
 
@@ -74,11 +102,15 @@ class LegacyImportTests(unittest.TestCase):
         target.parent.mkdir(parents=True)
         target.write_bytes(Path(self.progress["1"]["path"]).read_bytes())
         original = legacy._atomic_json
-        with mock.patch.object(legacy, "_atomic_json", side_effect=OSError("模拟写 manifest 前中断")):
+        with mock.patch.object(
+            legacy, "_atomic_json", side_effect=OSError("模拟写 manifest 前中断")
+        ):
             with self.assertRaises(OSError):
                 self.run_import()
         self.assertFalse((self.root / legacy._LOCK).exists())
-        self.assertEqual(target.read_bytes(), Path(self.progress["1"]["path"]).read_bytes())
+        self.assertEqual(
+            target.read_bytes(), Path(self.progress["1"]["path"]).read_bytes()
+        )
         with mock.patch.object(legacy, "_atomic_json", wraps=original):
             result = self.run_import()
         self.assertEqual((result["written"], result["skipped"]), (0, 52))
@@ -89,7 +121,10 @@ class LegacyImportTests(unittest.TestCase):
         missing.pop("52")
         variants.append(missing)
         duplicate_path = dict(self.progress)
-        duplicate_path["2"] = {**duplicate_path["2"], "path": duplicate_path["1"]["path"]}
+        duplicate_path["2"] = {
+            **duplicate_path["2"],
+            "path": duplicate_path["1"]["path"],
+        }
         variants.append(duplicate_path)
         bad_url = dict(self.progress)
         bad_url["2"] = {**bad_url["2"], "url": bad_url["1"]["url"]}
@@ -127,7 +162,11 @@ class LegacyImportTests(unittest.TestCase):
     def test_reject_bad_source_and_public_page(self):
         first = Path(self.progress["1"]["path"])
         original = first.read_bytes()
-        for body in (b"", "# 标题：有标题\n无时间戳".encode("utf-8"), b"[00:01] content"):
+        for body in (
+            b"",
+            "# 标题：有标题\n无时间戳".encode("utf-8"),
+            b"[00:01] content",
+        ):
             first.write_bytes(body)
             with self.assertRaises(ValueError):
                 self.run_import()
@@ -143,7 +182,7 @@ class LegacyImportTests(unittest.TestCase):
 
     def test_collision_never_overwrites_existing_file_or_manifest(self):
         self.run_import()
-        manifest = (self.root / legacy._MANIFEST)
+        manifest = self.root / legacy._MANIFEST
         original = manifest.read_bytes()
         target = self.root / "episodes" / f"{self.bvid}-cid-900001" / "transcript.txt"
         target.write_text("用户另行修改", encoding="utf-8")

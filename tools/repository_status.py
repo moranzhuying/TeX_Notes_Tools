@@ -1,15 +1,21 @@
-"""Read one repository snapshot for workspace and repository tools."""
-from datetime import datetime, timezone
-from pathlib import Path
+"""为工作区与仓库工具读取单个仓库快照。"""
+
 import stat
 import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
 
 
 def git_read(path, *args):
     try:
         return subprocess.run(
-            ["git", "--no-optional-locks", *args], cwd=path, capture_output=True,
-            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=15,
+            ["git", "--no-optional-locks", *args],
+            cwd=path,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
@@ -22,7 +28,7 @@ def has_git_entry(path):
 
 
 def repository_zones(workspace, notes, app_dir):
-    """Shared discovery order for the status view and the repository audit."""
+    """状态视图与仓库审计共用的发现顺序。"""
     out = []
     notes_p = Path(notes) if notes else workspace / "Learning/LaTeXNotes"
     if notes_p.is_dir():
@@ -33,39 +39,44 @@ def repository_zones(workspace, notes, app_dir):
 
     if not workspace.is_dir():
         return out
-    for e in sorted(workspace.iterdir()):
-        if not e.is_dir() or e.name.startswith(".") or e.name.startswith("_"):
+    for path in sorted(workspace.iterdir()):
+        if not path.is_dir() or path.name.startswith(".") or path.name.startswith("_"):
             continue
-        if e == notes_p or e == templates:
+        if path == notes_p or path == templates:
             continue
-        if e == app_dir or e == workspace / "WorkingTools":
-            out.append(("工具区", e))
+        if path == app_dir or path == workspace / "WorkingTools":
+            out.append(("工具区", path))
             continue
         try:
-            has_repo = any(sub.is_dir() and has_git_entry(sub) for sub in e.iterdir())
+            has_repo = any(
+                sub.is_dir() and has_git_entry(sub) for sub in path.iterdir()
+            )
         except OSError:
             has_repo = False
         if has_repo:
-            out.append((e.name, e))
+            out.append((path.name, path))
     return out
 
 
 def repository_candidates(directory, include_self=False):
-    """Return registered Git directories and linked worktrees in one area."""
+    """返回一个区域内已登记的 Git 目录与链接工作树。"""
     directory = directory.resolve()
     if not directory.is_dir():
         return []
     candidates = [directory] if include_self and has_git_entry(directory) else []
     candidates.extend(
-        path for path in sorted(directory.iterdir())
-        if not path.name.startswith((".", "_")) and path.is_dir()
-        and path.resolve() == path and has_git_entry(path)
+        path
+        for path in sorted(directory.iterdir())
+        if not path.name.startswith((".", "_"))
+        and path.is_dir()
+        and path.resolve() == path
+        and has_git_entry(path)
     )
     return candidates
 
 
-def last_fetch_time(path):
-    """Read the timestamp Git recorded for FETCH_HEAD without fetching."""
+def _last_fetch_time(path):
+    """读取 Git 记录的 FETCH_HEAD 时间戳，不执行抓取。"""
     result = git_read(path, "rev-parse", "--git-path", "FETCH_HEAD")
     if result is None or result.returncode or not result.stdout.strip():
         return None
@@ -73,14 +84,16 @@ def last_fetch_time(path):
     try:
         info = fetch_head.stat()
         if stat.S_ISREG(info.st_mode):
-            return datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(timespec="seconds")
+            return datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(
+                timespec="seconds"
+            )
     except (OSError, OverflowError, ValueError):
         pass
     return None
 
 
 def describe(path: Path) -> dict:
-    """Return worktree and upstream status without refreshing the index or fetching."""
+    """返回工作树与上游状态，不刷新索引也不抓取。"""
     path = path.resolve()
     snapshot = {
         "path": str(path),
@@ -103,7 +116,11 @@ def describe(path: Path) -> dict:
         return snapshot
     root = git_read(path, "rev-parse", "--show-toplevel")
     if root is None or root.returncode:
-        if root is not None and "not a git repository" in root.stderr and not has_git_entry(path):
+        if (
+            root is not None
+            and "not a git repository" in root.stderr
+            and not has_git_entry(path)
+        ):
             snapshot["status"] = "not-repository"
             snapshot["diagnostic"] = "git-root-absent"
         else:
@@ -113,8 +130,10 @@ def describe(path: Path) -> dict:
         snapshot["status"] = "not-repository"
         snapshot["diagnostic"] = "inside-another-worktree"
         return snapshot
-    snapshot["last_fetch"] = last_fetch_time(path)
-    result = git_read(path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+    snapshot["last_fetch"] = _last_fetch_time(path)
+    result = git_read(
+        path, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"
+    )
     if result is None or result.returncode:
         snapshot["diagnostic"] = "git-status-unreadable"
         return snapshot
@@ -145,7 +164,11 @@ def describe(path: Path) -> dict:
         changed_count=changed,
     )
     comparison = headers.get("branch.ab", "").split()
-    if len(comparison) == 2 and comparison[0].startswith("+") and comparison[1].startswith("-"):
+    if (
+        len(comparison) == 2
+        and comparison[0].startswith("+")
+        and comparison[1].startswith("-")
+    ):
         try:
             ahead, behind = int(comparison[0][1:]), int(comparison[1][1:])
         except ValueError:
@@ -154,8 +177,11 @@ def describe(path: Path) -> dict:
             snapshot.update(
                 ahead=ahead,
                 behind=behind,
-                sync_status=("diverged" if ahead and behind else "ahead" if ahead
-                             else "behind" if behind else "in-sync"),
+                sync_status=(
+                    "diverged"
+                    if ahead and behind
+                    else "ahead" if ahead else "behind" if behind else "in-sync"
+                ),
             )
     elif branch == "(detached)":
         snapshot["diagnostic"] = "detached-head"

@@ -99,8 +99,8 @@ class TocUnitsTests(unittest.TestCase):
 | *12 | Relations | IX.99 |
 """,
         )
-        for n in (1, 2, 3, 4):
-            (materials / f"C07/S03/N{n:02d}").mkdir(parents=True)
+        for item in (1, 2, 3, 4):
+            (materials / f"C07/S03/N{item:02d}").mkdir(parents=True)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             issues = check_toc(book, materials, self.notes)
@@ -124,8 +124,8 @@ class TocUnitsTests(unittest.TestCase):
             ("C09/S10", (1, 3, 4)),
             ("C09/S11", (1, 2)),
         ):
-            for n in numbers:
-                (materials / f"{section}/N{n:02d}").mkdir(parents=True)
+            for number in numbers:
+                (materials / f"{section}/N{number:02d}").mkdir(parents=True)
         (materials / "C09/S10/N02").touch()
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""LaTeX -> Word 预处理：把 Pandoc 认不出的 LaTeX 构造改写成它能处理的形式。
+"""LaTeX -> Word 预处理：把 Pandoc 认不出的 LaTeX
+构造改写成它能处理的形式。
 
 Pandoc 在数学论文上的四个失手点：
   1. tcolorbox 定理环境（\\newtcbtheorem）—— 完全不认，内容会散架
@@ -8,8 +9,10 @@ Pandoc 在数学论文上的四个失手点：
   3. cleveref 的 \\cref/\\Cref —— 同上
   4. preamble/*.tex 或 structure.sty 的自定义宏 —— 原样留成文本
 
-本脚本的策略：定理按节编号（1.1、1.2…）写成静态文本，并把 label 收集起来，
-把 \\ref 直接替换成编号。这样 Word 里的引用是死文本，但内容对、不会再出乱码。
+本脚本的策略：定理按节编号（1.1、1.2…）写成静态文本，并把 label
+收集起来，
+把 \\ref 直接替换成编号。这样 Word 里的引用是死文本，但内容对、
+不会再出乱码。
 
 用法：
   python preprocess.py main.tex -o main_flat.tex
@@ -25,9 +28,9 @@ import re
 import subprocess
 import sys
 
-# ---------------------------------------------------------------- 宏解析
+# 宏解析
 
-RE_NEWCMD = re.compile(
+_RE_NEWCMD = re.compile(
     r"\\(?:newcommand|providecommand|renewcommand)\*?"
     r"(?:\{\\([A-Za-z@]+)\}|\\([A-Za-z@]+))"
     r"(?:\[(\d)\])?"
@@ -35,13 +38,13 @@ RE_NEWCMD = re.compile(
 )
 
 
-def parse_macros(sty_text):
+def _parse_macros(sty_text):
     """提取无参宏定义，返回 ({名字: 展开体}, [跳过的名字])。"""
     defs, skipped = {}, []
-    for m in RE_NEWCMD.finditer(sty_text):
-        name = m.group(1) or m.group(2)
-        argc = m.group(3)
-        body = m.group(4).strip()
+    for match in _RE_NEWCMD.finditer(sty_text):
+        name = match.group(1) or match.group(2)
+        argc = match.group(3)
+        body = match.group(4).strip()
         if (argc and argc != "0") or not body or "#" in body:
             skipped.append(name)
             continue
@@ -49,60 +52,78 @@ def parse_macros(sty_text):
     return defs, skipped
 
 
-def expand_macros(text, defs, rounds=6):
+def _expand_macros(text, defs, rounds=6):
     """反复替换直到收敛，处理 \\N -> \\mathbb{N} 这类链式定义。"""
     total = 0
     for _ in range(rounds):
         changed = 0
         for name, body in defs.items():
             pat = re.compile(r"\\" + re.escape(name) + r"(?![A-Za-z])")
-            text, n = pat.subn(lambda _m, b=body: b, text)
-            changed += n
+            text, count = pat.subn(lambda _m, value=body: value, text)
+            changed += count
         total += changed
         if not changed:
             break
     return text, total
 
 
-# ---------------------------------------------------------------- 环境分类
+# 环境分类
 
-RE_TCBTHM = re.compile(
-    r"\\newtcbtheorem\s*(?:\[[^\]]*\])?\s*\{([A-Za-z]+)\}\s*\{([^}]*)\}")
-RE_TCBBOX = re.compile(r"\\newtcolorbox\s*\{([A-Za-z]+)\}")
+_RE_TCBTHM = re.compile(
+    r"\\newtcbtheorem\s*(?:\[[^\]]*\])?\s*\{([A-Za-z]+)\}\s*\{([^}]*)\}"
+)
+_RE_TCBBOX = re.compile(r"\\newtcolorbox\s*\{([A-Za-z]+)\}")
 
-FALLBACK_CN = {
-    "theorem": "定理", "definition": "定义", "lemma": "引理",
-    "proposition": "命题", "corollary": "推论", "remark": "注记",
-    "example": "例", "proof": "证明", "exercise": "习题",
-    "answer": "解", "solution": "解", "hint": "提示", "note": "注",
+_FALLBACK_CN = {
+    "theorem": "定理",
+    "definition": "定义",
+    "lemma": "引理",
+    "proposition": "命题",
+    "corollary": "推论",
+    "remark": "注记",
+    "example": "例",
+    "proof": "证明",
+    "exercise": "习题",
+    "answer": "解",
+    "solution": "解",
+    "hint": "提示",
+    "note": "注",
 }
 
 
-def collect_envs(sty_text):
-    """返回 (带编号的定理环境, 不带编号的盒子环境)，都是 {环境名: 中文名}。"""
+def _collect_envs(sty_text):
+    """返回 (带编号的定理环境, 不带编号的盒子环境)，都是 {环境名:
+    中文名}。
+    """
     thm, box = {}, {}
-    for m in RE_TCBTHM.finditer(sty_text):
-        name = m.group(1)
-        thm[name] = m.group(2).strip() or FALLBACK_CN.get(name, name)
-    for m in RE_TCBBOX.finditer(sty_text):
-        name = m.group(1)
-        box[name] = FALLBACK_CN.get(name, name)
+    for match in _RE_TCBTHM.finditer(sty_text):
+        name = match.group(1)
+        thm[name] = match.group(2).strip() or _FALLBACK_CN.get(name, name)
+    for match in _RE_TCBBOX.finditer(sty_text):
+        name = match.group(1)
+        box[name] = _FALLBACK_CN.get(name, name)
     return thm, box
 
 
-def number_theorems(text, thm_envs):
+def _number_theorems(text, thm_envs):
     """按章节给定理编号并写成静态文本，同时收集 {label: 编号}。
 
-    \\begin{theorem}{谱定理}{thm:spec} -> **定理 1.1（谱定理）**\\label{thm:spec}
+    \\begin{theorem}{谱定理}{thm:spec} -> **定理 1.1（谱定理）
+    **\\label{thm:spec}
 
-    计数边界不止 `\\section`：只用 `\\chapter` 或 `\\subsection` 组织正文的笔记，
-    原来会把所有定理都算进同一节。带星号的标题（导引 / 小结）不推进编号。
+    计数边界不止 `\\section`：只用 `\\chapter` 或 `\\subsection`
+    组织正文的笔记，
+    原来会把所有定理都算进同一节。带星号的标题（导引 / 小结）
+    不推进编号。
     """
-    alt = "|".join(re.escape(e) for e in thm_envs)
+    alt = "|".join(re.escape(thm_env) for thm_env in thm_envs)
     token = re.compile(
         r"\\(?P<level>chapter|section|subsection)(?P<star>\*?)\{[^}]*\}"
-        r"|\\begin\{(?P<env>" + alt + r")\}\s*\{(?P<title>[^{}]*)\}\s*\{(?P<label>[^{}]*)\}"
-        r"|\\begin\{(?P<bare>" + alt + r")\}")
+        r"|\\begin\{(?P<env>"
+        + alt
+        + r")\}\s*\{(?P<title>[^{}]*)\}\s*\{(?P<label>[^{}]*)\}"
+        r"|\\begin\{(?P<bare>" + alt + r")\}"
+    )
     order = ("chapter", "section", "subsection")
     state = {"chapter": 0, "section": 0, "subsection": 0, "cnt": 0}
     labels = {}
@@ -111,25 +132,25 @@ def number_theorems(text, thm_envs):
         parts = [str(state[lv]) for lv in order if state[lv]]
         return ".".join(parts) if parts else "0"
 
-    def repl(m):
-        level = m.group("level")
+    def repl(match):
+        level = match.group("level")
         if level:
-            if not m.group("star"):
+            if not match.group("star"):
                 state[level] += 1
-                for deeper in order[order.index(level) + 1:]:
+                for deeper in order[order.index(level) + 1 :]:
                     state[deeper] = 0
                 state["cnt"] = 0
-            return m.group(0)
-        env = m.group("bare") or m.group("env")
+            return match.group(0)
+        env = match.group("bare") or match.group("env")
         state["cnt"] += 1
         num = f"{prefix()}.{state['cnt']}"
-        cn = thm_envs.get(env, FALLBACK_CN.get(env, env))
-        if m.group("bare"):
+        cn = thm_envs.get(env, _FALLBACK_CN.get(env, env))
+        if match.group("bare"):
             # 无参 \begin{env}：也补上编号并转成静态文本，
             # 否则后面的 \end{env} 会被统一删掉，留下孤立的 \begin
             return "\n\n" + f"**{cn} {num}**" + "\\quad "
-        title = m.group("title").strip()
-        label = m.group("label").strip()
+        title = match.group("title").strip()
+        label = match.group("label").strip()
         if label:
             labels[label] = num
         head = f"**{cn} {num}**" + (f"（{title}）" if title else "")
@@ -144,92 +165,126 @@ def number_theorems(text, thm_envs):
     return result, labels
 
 
-def convert_plain_envs(text, box_envs):
+def _convert_plain_envs(text, box_envs):
     """无编号盒子环境（proof / answer / hint …）-> 粗体标题段落。"""
     count = 0
     for env, cn in box_envs.items():
-        e = re.escape(env)
+        error = re.escape(env)
 
-        def repl_opt(m, c=cn):
-            return "\n\n" + f"**{c}（{m.group(1)}）**" + "\\quad "
+        def repl_opt(match, value=cn):
+            return "\n\n" + f"**{value}（{match.group(1)}）**" + "\\quad "
 
-        text, n1 = re.subn(r"\\begin\{" + e + r"\}\s*\[([^\]]*)\]", repl_opt, text)
+        text, n1 = re.subn(r"\\begin\{" + error + r"\}\s*\[([^\]]*)\]", repl_opt, text)
 
-        def repl_plain(_m, c=cn):
-            return "\n\n" + f"**{c}**" + "\\quad "
+        def repl_plain(_m, value=cn):
+            return "\n\n" + f"**{value}**" + "\\quad "
 
-        text, n2 = re.subn(r"\\begin\{" + e + r"\}", repl_plain, text)
+        text, n2 = re.subn(r"\\begin\{" + error + r"\}", repl_plain, text)
 
-        end_text = "\n\n" + ("$\\square$" if env in ("proof", "answer", "solution", "sketch") else "") + "\n\n"
-        text, n3 = re.subn(r"\\end\{" + e + r"\}", lambda _m, x=end_text: x, text)
+        end_text = (
+            "\n\n"
+            + ("$\\square$" if env in ("proof", "answer", "solution", "sketch") else "")
+            + "\n\n"
+        )
+        text, n3 = re.subn(r"\\end\{" + error + r"\}", lambda _m, x=end_text: x, text)
         count += n1 + n2 + n3
     return text, count
 
 
-# ---------------------------------------------------------------- 其余改写
+# 其余改写
 
-def fix_cleveref(text):
-    """\\cref/\\Cref/\\autoref -> \\ref。"""
-    n = 0
+
+def _fix_cleveref(text):
+    r"""把 `\cref`、`\Cref`、`\autoref` 改为 `\ref`。"""
+    value = 0
     for cmd in ("cref", "Cref", "autoref", "Autoref", "nameref"):
-        text, k = re.subn(r"\\" + cmd + r"\{([^}]*)\}",
-                          lambda m: "\\ref{" + m.group(1) + "}", text)
-        n += k
-    return text, n
+        text, k = re.subn(
+            r"\\" + cmd + r"\{([^}]*)\}",
+            lambda match: "\\ref{" + match.group(1) + "}",
+            text,
+        )
+        value += k
+    return text, value
 
 
-def resolve_refs(text, labels):
+def _resolve_refs(text, labels):
     """把已编号定理的 \\ref 替换成编号；查不到的原样留给 Pandoc。"""
-    n = 0
+    value = 0
 
-    def repl(m):
-        nonlocal n
-        key = m.group(1).strip()
+    def repl(match):
+        nonlocal value
+        key = match.group(1).strip()
         if key in labels:
-            n += 1
+            value += 1
             return labels[key]
-        return m.group(0)
+        return match.group(0)
 
-    return re.sub(r"\\ref\{([^}]*)\}", repl, text), n
+    return re.sub(r"\\ref\{([^}]*)\}", repl, text), value
 
 
-def fix_unnumbered_section(text):
+def _fix_unnumbered_section(text):
     """\\unnumberedsection{级别}{标题} -> \\级别*{标题}。"""
-    return re.subn(r"\\unnumberedsection\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
-                   lambda m: "\\" + m.group(1).strip() + "*{" + m.group(2) + "}",
-                   text)
+    return re.subn(
+        r"\\unnumberedsection\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
+        lambda match: "\\" + match.group(1).strip() + "*{" + match.group(2) + "}",
+        text,
+    )
 
 
-DROP_CMDS = [
-    "medskip", "bigskip", "smallskip", "noindent", "indent",
-    "centering", "raggedright", "raggedleft", "hfill", "hfil", "vfill",
-    "newpage", "clearpage", "tableofcontents", "maketitle",
-    "pagestyle", "thispagestyle", "phantomsection",
+_DROP_CMDS = [
+    "medskip",
+    "bigskip",
+    "smallskip",
+    "noindent",
+    "indent",
+    "centering",
+    "raggedright",
+    "raggedleft",
+    "hfill",
+    "hfil",
+    "vfill",
+    "newpage",
+    "clearpage",
+    "tableofcontents",
+    "maketitle",
+    "pagestyle",
+    "thispagestyle",
+    "phantomsection",
     # ctex / 自定义目录守卫
-    "starttoctoc", "stoptoc", "starttoc", "addcontentsline",
+    "starttoctoc",
+    "stoptoc",
+    "starttoc",
+    "addcontentsline",
 ]
 
 
-def drop_noise(text):
-    n = 0
-    # 带三个参数的目录登记命令，必须整体删（只删命令名会留下 {section}{标题} 残渣）
+def _drop_noise(text):
+    value = 0
+    # 带三个参数的目录登记命令，必须整体删（只删命令名会留下
+    # {section}{标题} 残渣）
     text, k0 = re.subn(r"\\addcontentsline\{[^{}]*\}\{[^{}]*\}\{[^{}]*\}", "", text)
     # 多栏环境：Pandoc 不认，拆掉标记即可
     text, k1 = re.subn(r"\\begin\{multicols\}\{[^{}]*\}|\\end\{multicols\}", "", text)
-    text, k2 = re.subn(r"\\begin\{multicols\*\}\{[^{}]*\}|\\end\{multicols\*\}", "", text)
-    n += k0 + k1 + k2
+    text, k2 = re.subn(
+        r"\\begin\{multicols\*\}\{[^{}]*\}|\\end\{multicols\*\}", "", text
+    )
+    value += k0 + k1 + k2
 
-    for cmd in DROP_CMDS:
+    for cmd in _DROP_CMDS:
         text, k = re.subn(r"\\" + cmd + r"\b(\[[^\]]*\])?(\{[^{}]*\})?", "", text)
-        n += k
+        value += k
     text, k3 = re.subn(r"\\vspace\*?\{[^{}]*\}", "", text)
     text, k4 = re.subn(r"\\hspace\*?\{[^{}]*\}", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    return text, n + k3 + k4
+    return text, value + k3 + k4
 
 
-def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None, sources=None):
-    """递归展开 \\input / \\include，路径以主文件目录为基准（同 LaTeX）。"""
+def flatten_inputs(
+    main_path, root=None, depth=0, seen=None, missing=None, sources=None
+):
+    """递归展开 \\input / \\include，路径以主文件目录为基准（同
+    LaTeX）。
+    """
     seen = seen if seen is not None else set()
     missing = missing if missing is not None else []
     root = root or os.path.dirname(os.path.abspath(main_path))
@@ -238,10 +293,10 @@ def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None, sourc
     with open(main_path, encoding="utf-8") as source:
         text = source.read()
 
-    def repl(m):
-        if m.group("literal") is not None:
-            return m.group()
-        target = m.group(1).strip()
+    def repl(match):
+        if match.group("literal") is not None:
+            return match.group()
+        target = match.group(1).strip()
         if not target.lower().endswith(".tex"):
             target += ".tex"
         path = os.path.normpath(os.path.join(root, target))
@@ -260,35 +315,56 @@ def flatten_inputs(main_path, root=None, depth=0, seen=None, missing=None, sourc
             flattened, _ = flatten_inputs(path, root, depth + 1, seen, missing, sources)
             return flattened
         finally:
-            # 用递归栈语义：返回后解除标记，兄弟节点重复 \input 同一文件是合法复用，不该被丢弃
+            # 用递归栈语义：返回后解除标记，兄弟节点重复 \input
+            # 同一文件是合法复用，不该被丢弃
             seen.discard(path)
 
-    # Consume escaped percent signs and comments before scanning their contents.
-    return re.sub(r"\\(?:input|include)\s*\{([^}]*)\}|(?P<literal>\\[%\\]|%[^\n]*)",
-                  repl, text), missing
+    # 先处理转义的百分号与注释，再扫描其内容。
+    return (
+        re.sub(
+            r"\\(?:input|include)\s*\{([^}]*)\}|(?P<literal>\\[%\\]|%[^\n]*)",
+            repl,
+            text,
+        ),
+        missing,
+    )
 
 
-def same_target(a, b):
-    if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
+def _same_target(value, other):
+    if os.path.normcase(os.path.realpath(value)) == os.path.normcase(
+        os.path.realpath(other)
+    ):
         return True
-    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+    return (
+        os.path.exists(value)
+        and os.path.exists(other)
+        and os.path.samefile(value, other)
+    )
 
 
-def strip_preamble(text):
-    m = re.search(r"\\begin\{document\}(.*?)\\end\{document\}", text, re.S)
-    return m.group(1) if m else text
+def _strip_preamble(text):
+    match = re.search(r"\\begin\{document\}(.*?)\\end\{document\}", text, re.S)
+    return match.group(1) if match else text
 
 
-# ---------------------------------------------------------------- 主流程
+# 主流程
+
 
 def main():
     ap = argparse.ArgumentParser(description="LaTeX -> Word 预处理")
     ap.add_argument("tex", help="主 tex 文件")
     ap.add_argument("-o", "--output", help="输出的中间 tex（默认 <名字>_flat.tex）")
-    ap.add_argument("--sty", help="符号/环境定义文件（默认读同目录 preamble/*.tex，回落 structure.sty）")
+    ap.add_argument(
+        "--sty",
+        help="符号/环境定义文件（默认读同目录 preamble/*.tex，回落 structure.sty）",
+    )
     ap.add_argument("--pandoc", metavar="DOCX", help="预处理后直接跑 pandoc 出 docx")
     ap.add_argument("--reference-doc", help="套用 Word 模板样式")
-    ap.add_argument("--preview", action="store_true", help="仅预览展开结果，标明缺项，不写文件或调用 pandoc")
+    ap.add_argument(
+        "--preview",
+        action="store_true",
+        help="仅预览展开结果，标明缺项，不写文件或调用 pandoc",
+    )
     args = ap.parse_args()
 
     base = os.path.dirname(os.path.abspath(args.tex))
@@ -297,11 +373,14 @@ def main():
     else:
         pdir = os.path.join(base, "preamble")
         if os.path.isdir(pdir):
-            sty_paths = [os.path.join(pdir, n) for n in sorted(os.listdir(pdir))
-                         if n.endswith(".tex")]
+            sty_paths = [
+                os.path.join(pdir, item)
+                for item in sorted(os.listdir(pdir))
+                if item.endswith(".tex")
+            ]
         else:
             sty_paths = [os.path.join(base, "structure.sty")]
-    sty_paths = [p for p in sty_paths if os.path.exists(p)]
+    sty_paths = [item for item in sty_paths if os.path.exists(item)]
 
     macro_defs, skipped = {}, []
     thm_envs, box_envs = {}, {}
@@ -309,17 +388,23 @@ def main():
         for sty_path in sty_paths:
             with open(sty_path, encoding="utf-8") as source:
                 sty_text = source.read()
-            md, sk = parse_macros(sty_text)
-            te, be = collect_envs(sty_text)
+            md, sk = _parse_macros(sty_text)
+            te, be = _collect_envs(sty_text)
             macro_defs.update(md)
             skipped.extend(sk)
             thm_envs.update(te)
             box_envs.update(be)
         print(f"宏解析：{len(macro_defs)} 个可展开，{len(skipped)} 个跳过（带参/复杂）")
-        print(f"定理环境：{len(thm_envs)} 个带编号，{len(box_envs)} 个盒子 -> "
-              + " ".join(f"{k}={v}" for k, v in list(thm_envs.items())[:5]) + " …")
+        print(
+            f"定理环境：{len(thm_envs)} 个带编号，{len(box_envs)} 个盒子 -> "
+            + " ".join(f"{k}={value}" for k, value in list(thm_envs.items())[:5])
+            + " …"
+        )
     else:
-        print(f"[警告] 没找到 preamble/*.tex 或 {base}/structure.sty，跳过宏展开与定理转换", file=sys.stderr)
+        print(
+            f"[警告] 没找到 preamble/*.tex 或 {base}/structure.sty，跳过宏展开与定理转换",
+            file=sys.stderr,
+        )
 
     sources = set(sty_paths)
     if args.reference_doc:
@@ -331,51 +416,58 @@ def main():
         print(flattened)
         return int(bool(missing_inputs))
     if missing_inputs:
-        print(f"[中止] 输入展开不完整：{len(missing_inputs)} 项。请补齐输入后重试。", file=sys.stderr)
+        print(
+            f"[中止] 输入展开不完整：{len(missing_inputs)} 项。请补齐输入后重试。",
+            file=sys.stderr,
+        )
         return 1
-    text = strip_preamble(flattened)
+    text = _strip_preamble(flattened)
 
-    text, labels = number_theorems(text, thm_envs)
-    text, n_box = convert_plain_envs(text, box_envs)
-    text, n_sec = fix_unnumbered_section(text)
-    text, n_ref = fix_cleveref(text)
-    text, n_macro = expand_macros(text, macro_defs)
-    text, n_resolved = resolve_refs(text, labels)
-    text, n_noise = drop_noise(text)
+    text, labels = _number_theorems(text, thm_envs)
+    text, n_box = _convert_plain_envs(text, box_envs)
+    text, n_sec = _fix_unnumbered_section(text)
+    text, n_ref = _fix_cleveref(text)
+    text, n_macro = _expand_macros(text, macro_defs)
+    text, n_resolved = _resolve_refs(text, labels)
+    text, n_noise = _drop_noise(text)
 
     out = args.output or os.path.join(
-        base, re.sub(r"\.tex$", "", os.path.basename(args.tex)) + "_flat.tex")
+        base, re.sub(r"\.tex$", "", os.path.basename(args.tex)) + "_flat.tex"
+    )
     for destination in (out, args.pandoc):
         if destination is None:
             continue
-        if any(same_target(destination, source) for source in sources):
+        if any(_same_target(destination, source) for source in sources):
             print("[中止] 输出不能覆盖输入文件。", file=sys.stderr)
             return 1
         sources.add(destination)
-    with open(out, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    with open(out, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
 
-    print(f"定理编号 {len(labels)} 个 | 盒子环境 {n_box} 处 | 无编号节 {n_sec} 处 | "
-          f"交叉引用 {n_ref} 处 | 宏展开 {n_macro} 次 | 解析 ref {n_resolved} 处")
+    print(
+        f"定理编号 {len(labels)} 个 | 盒子环境 {n_box} 处 | 无编号节 {n_sec} 处 | "
+        f"交叉引用 {n_ref} 处 | 宏展开 {n_macro} 次 | 解析 ref {n_resolved} 处"
+    )
     print(f"中间文件：{out}")
 
     if skipped:
-        preview = ", ".join("\\" + s for s in skipped[:8])
-        print(f"未展开的宏（带参数，需人工处理）：{preview}"
-              + (" …" if len(skipped) > 8 else ""))
+        preview = ", ".join("\\" + item for item in skipped[:8])
+        print(
+            f"未展开的宏（带参数，需人工处理）：{preview}"
+            + (" …" if len(skipped) > 8 else "")
+        )
 
     if args.pandoc:
-        cmd = ["pandoc", out, "-o", args.pandoc,
-               "--from", "latex", "--to", "docx"]
+        cmd = ["pandoc", out, "-o", args.pandoc, "--from", "latex", "--to", "docx"]
         if args.reference_doc:
             cmd += ["--reference-doc", args.reference_doc]
         print("执行：", " ".join(cmd))
-        r = subprocess.run(cmd)
-        if r.returncode == 0:
+        result = subprocess.run(cmd)
+        if result.returncode == 0:
             print(f"已生成：{args.pandoc}")
         else:
-            print(f"pandoc 失败，退出码 {r.returncode}", file=sys.stderr)
-            return r.returncode
+            print(f"pandoc 失败，退出码 {result.returncode}", file=sys.stderr)
+            return result.returncode
     return 0
 
 

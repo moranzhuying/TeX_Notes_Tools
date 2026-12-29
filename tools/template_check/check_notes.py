@@ -1,12 +1,13 @@
-"""Compile each real note preamble with the same small chapter, outside the source tree."""
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+"""在源码树外用同样的最小章编译各笔记真实导言区。"""
+
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from template_check import ROOT, compile_entry
 
-BODY = r"""
+_BODY = r"""
 \frontmatter
 \tableofcontents
 \mainmatter
@@ -22,7 +23,7 @@ $A \xrightarrow{f} B$，$\mathrm{T}'$。
 """
 
 
-def probe(book, work):
+def _probe(book, work):
     folder = work / book.name
     folder.mkdir()
     source = (book / "main.tex").read_text(encoding="utf-8")
@@ -35,7 +36,7 @@ def probe(book, work):
     for file in book.glob("*.sty"):
         shutil.copyfile(file, folder / file.name)
     entry = folder / "probe.tex"
-    entry.write_text(preamble + marker + BODY, encoding="utf-8", newline="")
+    entry.write_text(preamble + marker + _BODY, encoding="utf-8", newline="")
     return compile_entry(entry, folder / "out")
 
 
@@ -44,13 +45,16 @@ def main():
     build.mkdir(exist_ok=True, parents=True)
     work = Path(tempfile.mkdtemp(prefix="notes-suite-", dir=build))
     print(work, flush=True)
-    books = sorted(p.parent for p in (ROOT / "Learning/LaTeXNotes").glob("*/main.tex")
-                   if (p.parent / "preamble").is_dir())
+    books = sorted(
+        path.parent
+        for path in (ROOT / "Learning/LaTeXNotes").glob("*/main.tex")
+        if (path.parent / "preamble").is_dir()
+    )
     if len(books) != 11:
         raise ValueError(f"Expected 11 notes, found {len(books)}")
     failed = False
     with ThreadPoolExecutor(3) as pool:
-        for log, errors in pool.map(lambda book: probe(book, work), books):
+        for log, errors in pool.map(lambda book: _probe(book, work), books):
             print(log, errors or "PASS", flush=True)
             failed |= bool(errors)
     return int(failed)

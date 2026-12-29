@@ -1,22 +1,22 @@
 """只使用临时音频与伪转写器的离线测试。"""
+
 import contextlib
 import io
 import json
-from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-
 import transcription_support as support
 
 
-def segment(start, end, text="文字"):
+def _segment(start, end, text="文字"):
     return types.SimpleNamespace(start=start, end=end, text=text)
 
 
@@ -29,7 +29,7 @@ class TranscriptionTests(unittest.TestCase):
         self.audio.write_bytes(b"fake-audio")
         self.calls = []
         self.wave = np.zeros(650 * 16000, dtype=np.float32)
-        self.action = lambda index: [segment(0, 1)]
+        self.action = lambda index: [_segment(0, 1)]
         owner = self
 
         class Model:
@@ -50,9 +50,17 @@ class TranscriptionTests(unittest.TestCase):
         self.addCleanup(self.patcher.stop)
 
     def run_transcription(self, **kwargs):
-        options = dict(model_name="tiny", model_dir=None, device="cpu", compute_type="int8",
-                       vad=True, prompt="数学", language="zh", checkpoint_dir=self.root / "checkpoints",
-                       overlap_seconds=2)
+        options = dict(
+            model_name="tiny",
+            model_dir=None,
+            device="cpu",
+            compute_type="int8",
+            vad=True,
+            prompt="数学",
+            language="zh",
+            checkpoint_dir=self.root / "checkpoints",
+            overlap_seconds=2,
+        )
         options.update(kwargs)
         return support.transcribe_resumable(self.audio, **options)
 
@@ -63,19 +71,22 @@ class TranscriptionTests(unittest.TestCase):
         def interrupted(index):
             if index == 1:
                 raise KeyboardInterrupt()
-            return [segment(2, 3)]
+            return [_segment(2, 3)]
+
         self.action = interrupted
         with self.assertRaises(KeyboardInterrupt):
             self.run_transcription()
         state = json.loads(self.checkpoints()[0].read_text(encoding="utf-8"))
         self.assertEqual(len(state["chunks"]), 1)
         self.calls.clear()
-        self.action = lambda index: [segment(2, 3)]
+        self.action = lambda index: [_segment(2, 3)]
         result = self.run_transcription()
         self.assertEqual(len(self.calls), 2)
         self.assertEqual([row[0] for row in result], [2, 300, 600])
         self.calls.clear()
-        self.modules["faster_whisper"].WhisperModel = lambda *a, **k: self.fail("完整检查点不应加载模型")
+        self.modules["faster_whisper"].WhisperModel = lambda *value, **k: self.fail(
+            "完整检查点不应加载模型"
+        )
         self.assertEqual(self.run_transcription(), result)
         self.assertFalse(self.calls)
 
@@ -100,13 +111,13 @@ class TranscriptionTests(unittest.TestCase):
         def interrupted(index):
             if index == 1:
                 raise KeyboardInterrupt()
-            return [segment(2, 3)]
+            return [_segment(2, 3)]
 
         self.action = interrupted
         with self.assertRaises(KeyboardInterrupt):
             self.run_transcription(refresh=True)
         self.calls.clear()
-        self.action = lambda index: [segment(2, 3)]
+        self.action = lambda index: [_segment(2, 3)]
         result = self.run_transcription()
         self.assertEqual(len(self.calls), 2)
         self.assertEqual([row[0] for row in result], [2, 300, 600])
@@ -124,7 +135,9 @@ class TranscriptionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "活动检查点"):
                 self.run_transcription(refresh=refresh)
             self.assertEqual(active.read_text(encoding="utf-8"), "{broken")
-            self.assertEqual({path: path.read_bytes() for path in self.checkpoints()}, checkpoints)
+            self.assertEqual(
+                {path: path.read_bytes() for path in self.checkpoints()}, checkpoints
+            )
 
     def test_active_generation_rejects_unsafe_basename(self):
         self.run_transcription(refresh=True)
@@ -138,8 +151,9 @@ class TranscriptionTests(unittest.TestCase):
 
     def test_generator_failure_does_not_commit_partial_chunk(self):
         def failure():
-            yield segment(2, 3)
+            yield _segment(2, 3)
             raise RuntimeError("模拟生成器失败")
+
         self.action = lambda index: failure()
         with self.assertRaises(RuntimeError):
             self.run_transcription()
@@ -192,7 +206,7 @@ class TranscriptionTests(unittest.TestCase):
 
     def test_overlap_timestamp_drift_is_reported_not_claimed_lossless(self):
         self.wave = np.zeros(310 * 16000, dtype=np.float32)
-        self.action = lambda index: [[segment(299, 301)], [segment(0.5, 2.5)]][index]
+        self.action = lambda index: [[_segment(299, 301)], [_segment(0.5, 2.5)]][index]
         output = io.StringIO()
         with contextlib.redirect_stderr(output):
             result = self.run_transcription()
@@ -211,8 +225,15 @@ class TranscriptionTests(unittest.TestCase):
 
     def test_public_default_has_no_overlap(self):
         result = support.transcribe_resumable(
-            self.audio, model_name="tiny", model_dir=None, device="cpu", compute_type="int8",
-            vad=True, prompt="数学", language="zh", checkpoint_dir=self.root / "checkpoints",
+            self.audio,
+            model_name="tiny",
+            model_dir=None,
+            device="cpu",
+            compute_type="int8",
+            vad=True,
+            prompt="数学",
+            language="zh",
+            checkpoint_dir=self.root / "checkpoints",
         )
         self.assertEqual([call[0] // 16000 for call in self.calls], [300, 300, 50])
         self.assertEqual([row[0] for row in result], [0, 300, 600])
@@ -220,15 +241,24 @@ class TranscriptionTests(unittest.TestCase):
     def test_overlap_uses_midpoint_and_clips_to_core(self):
         self.wave = np.zeros(620 * 16000, dtype=np.float32)
         chunks = [
-            [segment(298, 300, "左"), segment(299, 301, "边界")],
-            [segment(0, 2, "左"), segment(1, 3, "边界"), segment(301, 303, "次边界")],
-            [segment(1, 3, "次边界"), segment(20, 22, "末尾")],
+            [_segment(298, 300, "左"), _segment(299, 301, "边界")],
+            [
+                _segment(0, 2, "左"),
+                _segment(1, 3, "边界"),
+                _segment(301, 303, "次边界"),
+            ],
+            [_segment(1, 3, "次边界"), _segment(20, 22, "末尾")],
         ]
         self.action = lambda index: chunks[index]
-        self.assertEqual(self.run_transcription(), [
-            (298, 300, "左"), (300, 301, "边界"),
-            (600, 601, "次边界"), (618, 620, "末尾"),
-        ])
+        self.assertEqual(
+            self.run_transcription(),
+            [
+                (298, 300, "左"),
+                (300, 301, "边界"),
+                (600, 601, "次边界"),
+                (618, 620, "末尾"),
+            ],
+        )
         self.assertEqual([call[0] // 16000 for call in self.calls], [302, 304, 22])
 
     def test_heartbeat_covers_loading_decoding_and_generator_wait_and_stops(self):
@@ -257,7 +287,11 @@ class TranscriptionTests(unittest.TestCase):
         text = output.getvalue()
         for stage in ("加载模型", "解码音频", "等待片段", "耗时", "已处理音频", "ETA"):
             self.assertIn(stage, text)
-        self.assertFalse(any(t.name == "transcription-heartbeat" for t in threading.enumerate()))
+        self.assertFalse(
+            any(
+                path.name == "transcription-heartbeat" for path in threading.enumerate()
+            )
+        )
 
     def test_linked_checkpoint_paths_are_rejected_without_writes(self):
         self.run_transcription()
@@ -266,7 +300,9 @@ class TranscriptionTests(unittest.TestCase):
         original = Path.is_symlink
         for forbidden in (checkpoint.parent.parent, checkpoint.parent, checkpoint):
             with self.subTest(path=forbidden):
-                with patch.object(Path, "is_symlink", lambda path: path == forbidden or original(path)):
+                with patch.object(
+                    Path, "is_symlink", lambda path: path == forbidden or original(path)
+                ):
                     with self.assertRaises(ValueError):
                         self.run_transcription()
                 self.assertEqual(checkpoint.read_bytes(), before)
@@ -287,8 +323,12 @@ class TranscriptionTests(unittest.TestCase):
                 support._checkpoint_path(root, directory, checkpoint)
 
     def test_invalid_chunk_parameters(self):
-        for options in ({"chunk_seconds": 0}, {"heartbeat_seconds": 0},
-                        {"overlap_seconds": 300}, {"chunk_seconds": float("nan")}):
+        for options in (
+            {"chunk_seconds": 0},
+            {"heartbeat_seconds": 0},
+            {"overlap_seconds": 300},
+            {"chunk_seconds": float("nan")},
+        ):
             with self.assertRaises(ValueError):
                 self.run_transcription(**options)
 
@@ -298,12 +338,15 @@ class TranscriptionTests(unittest.TestCase):
         waveform, note = support._downmix(left, -left)
         self.assertIsNotNone(note)
         self.assertIn("反相", note)
-        self.assertAlmostEqual(float(np.sqrt(np.mean(waveform ** 2))),
-                               float(np.sqrt(np.mean(left ** 2))), places=5)
-        self.assertGreater(float(np.sqrt(np.mean(waveform ** 2))), 0.1)
+        self.assertAlmostEqual(
+            float(np.sqrt(np.mean(waveform**2))),
+            float(np.sqrt(np.mean(left**2))),
+            places=5,
+        )
+        self.assertGreater(float(np.sqrt(np.mean(waveform**2))), 0.1)
         # 对照：常规降混会把这段消掉，正是回归要防的失效模式。
         cancelled = (left + (-left)) / 2
-        self.assertLess(float(np.sqrt(np.mean(cancelled ** 2))), 1e-6)
+        self.assertLess(float(np.sqrt(np.mean(cancelled**2))), 1e-6)
 
     def test_in_phase_channels_still_use_average(self):
         left = np.sin(np.arange(16000, dtype=np.float32) / 20).astype(np.float32) * 0.3
@@ -320,16 +363,17 @@ class TranscriptionTests(unittest.TestCase):
 
     def test_decode_audio_accepts_stereo_tuple(self):
         left = np.linspace(-0.5, 0.5, 4000, dtype=np.float32)
-        self.modules["faster_whisper.audio"].decode_audio = (
-            lambda *args, **kwargs: (left, -left))
+        self.modules["faster_whisper.audio"].decode_audio = lambda *args, **kwargs: (
+            left,
+            -left,
+        )
         waveform, note = support._decode_audio(self.audio, 16000)
         self.assertIsNotNone(note)
         self.assertTrue(np.allclose(waveform, left, atol=1e-6))
 
     def test_decode_audio_falls_back_when_decoder_returns_mono(self):
         mono = np.linspace(-0.5, 0.5, 4000, dtype=np.float32)
-        self.modules["faster_whisper.audio"].decode_audio = (
-            lambda *args, **kwargs: mono)
+        self.modules["faster_whisper.audio"].decode_audio = lambda *args, **kwargs: mono
         waveform, note = support._decode_audio(self.audio, 16000)
         self.assertIsNone(note)
         self.assertTrue(np.allclose(waveform, mono))

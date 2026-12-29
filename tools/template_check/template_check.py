@@ -1,13 +1,14 @@
-"""Check final XeLaTeX logs or compile template entry points in isolated folders."""
+"""校验最终 XeLaTeX 日志，或在隔离目录中编译模板入口。"""
+
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
-from pathlib import Path
 import re
 import shutil
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app_paths
@@ -15,14 +16,14 @@ from latex_build import run_passes
 
 ROOT = app_paths.workspace().resolve()
 TEMPLATES = ROOT / "Learning/LaTeXTemplate"
-RULES = {
+_RULES = {
     "error": r"^!|^.*?:\d+: (?:.*?Error:|Undefined control sequence)",
     "reference": r"(?i:undefined (?:references|citations)|(?:reference|citation).*\bundefined\b|No file .*\.aux\b)",
     "duplicate": r"(?i:multiply defined|multiply-defined|duplicate (?:destination|identifier)|destination with the same identifier)",
     "glyph": r"Missing character:",
     "overflow": r"Overfull \\[hv]box",
 }
-PATTERNS = [(name, re.compile(pattern)) for name, pattern in RULES.items()]
+_PATTERNS = [(name, re.compile(pattern)) for name, pattern in _RULES.items()]
 
 
 def inspect(log: Path) -> list[str]:
@@ -31,7 +32,7 @@ def inspect(log: Path) -> list[str]:
     data = log.read_text(encoding="utf-8", errors="replace")
     issues = []
     for number, line in enumerate(data.splitlines(), 1):
-        for kind, pattern in PATTERNS:
+        for kind, pattern in _PATTERNS:
             if pattern.search(line):
                 issues.append(f"{kind} L{number} {line.strip()}")
     pdf = log.with_suffix(".pdf")
@@ -59,9 +60,15 @@ def compile_entry(entry: Path, out: Path) -> tuple[Path, list[str]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="*", type=Path, help="logs or folders containing final logs")
+    parser.add_argument(
+        "paths", nargs="*", type=Path, help="logs or folders containing final logs"
+    )
     parser.add_argument("--compile", nargs="+", type=Path, default=[], metavar="ENTRY")
-    parser.add_argument("--suite", action="store_true", help="compile five templates (separate book build for exercises)")
+    parser.add_argument(
+        "--suite",
+        action="store_true",
+        help="compile five templates (separate book build for exercises)",
+    )
     parser.add_argument("--jobs", type=int, default=2, choices=range(1, 9))
     args = parser.parse_args()
     results = []
@@ -70,7 +77,7 @@ def main() -> int:
         if not logs:
             results.append((item, ["no logs"]))
         results.extend((log, inspect(log)) for log in logs)
-    entries = [p.resolve() for p in args.compile]
+    entries = [page.resolve() for page in args.compile]
     if args.suite:
         variants = {
             "Math-Note": ("main", "starter"),
@@ -78,11 +85,16 @@ def main() -> int:
             "Exam-Workbook": ("main", "self-test", "demo", "demo-self-test"),
             "Beamer-Presentation-Normal": ("main", "demo", "handout", "presenter"),
         }
-        entries.extend(TEMPLATES / project / f"{stem}.tex"
-                       for project, names in variants.items() for stem in names)
+        entries.extend(
+            TEMPLATES / project / f"{stem}.tex"
+            for project, names in variants.items()
+            for stem in names
+        )
         cpge = TEMPLATES / "Teaching-Design-CPGE"
-        entries.extend(cpge / name / "main.tex" for name in
-                       ("LectureScript", "LessonPlan", "TeacherTasks", "Reference"))
+        entries.extend(
+            cpge / name / "main.tex"
+            for name in ("LectureScript", "LessonPlan", "TeacherTasks", "Reference")
+        )
         entries.extend(sorted((cpge / "Examples").rglob("main.tex")))
     if entries:
         build = ROOT / "tmp/build"

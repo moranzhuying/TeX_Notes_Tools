@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-make_icon.py — 生成 exe 用的 tools.ico
+"""make_icon.py — 生成 exe 用的 tools.ico。
 
 用 Qt 画一个工具箱图标，导出多种尺寸的 PNG，再按 ICO 格式拼起来
 （ICO 允许直接内嵌 PNG，Vista 以后都这么干）。
@@ -10,6 +8,7 @@ make_icon.py — 生成 exe 用的 tools.ico
 
 产物：resources/tools.ico。改样式后重跑一次即可。
 """
+
 import struct
 import sys
 from pathlib import Path
@@ -20,54 +19,65 @@ except ImportError:
     sys.stderr.write("需要 PySide6。\n")
     raise SystemExit(2)
 
-HERE = Path(__file__).resolve().parent
-OUT = HERE.parent / "resources" / "tools.ico"
-SIZES = (16, 24, 32, 48, 64, 128, 256)
+_HERE = Path(__file__).resolve().parent
+_OUT = _HERE.parent / "resources" / "tools.ico"
+_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
-def draw(size):
+def _draw(size):
     """画一张 size×size 的图标。"""
     pm = QtGui.QPixmap(size, size)
     pm.fill(QtCore.Qt.transparent)
-    p = QtGui.QPainter(pm)
-    p.setRenderHint(QtGui.QPainter.Antialiasing)
-    s = float(size)
+    image = QtGui.QPainter(pm)
+    image.setRenderHint(QtGui.QPainter.Antialiasing)
+    text = float(size)
 
     # 圆角底板 + 竖直渐变 + 一圈亮边
     path = QtGui.QPainterPath()
-    path.addRoundedRect(QtCore.QRectF(s * 0.05, s * 0.05, s * 0.90, s * 0.90),
-                        s * 0.22, s * 0.22)
-    grad = QtGui.QLinearGradient(0, 0, 0, s)
+    path.addRoundedRect(
+        QtCore.QRectF(text * 0.05, text * 0.05, text * 0.90, text * 0.90),
+        text * 0.22,
+        text * 0.22,
+    )
+    grad = QtGui.QLinearGradient(0, 0, 0, text)
     grad.setColorAt(0.0, QtGui.QColor("#31507F"))
     grad.setColorAt(1.0, QtGui.QColor("#141F33"))
-    p.fillPath(path, grad)
-    p.setPen(QtGui.QPen(QtGui.QColor("#5B9BFF"), max(1.0, s * 0.014)))
-    p.drawPath(path)
+    image.fillPath(path, grad)
+    image.setPen(QtGui.QPen(QtGui.QColor("#5B9BFF"), max(1.0, text * 0.014)))
+    image.drawPath(path)
 
     # 齿轮：工具/设置的通用符号，小尺寸下不会和别的图形混淆。
     # （原先画的工具箱，提手是拱形，小尺寸下总被读成挂锁。）
-    p.save()
-    p.setPen(QtCore.Qt.NoPen)
-    p.setBrush(QtGui.QColor("#F2F6FC"))
-    p.translate(s * 0.5, s * 0.5)
+    image.save()
+    image.setPen(QtCore.Qt.NoPen)
+    image.setBrush(QtGui.QColor("#F2F6FC"))
+    image.translate(text * 0.5, text * 0.5)
     for i in range(8):
-        p.save()
-        p.rotate(i * 45)
-        p.drawRoundedRect(
-            QtCore.QRectF(-s * 0.055, -s * 0.315, s * 0.11, s * 0.115),
-            s * 0.022, s * 0.022)
-        p.restore()
-    p.drawEllipse(QtCore.QRectF(-s * 0.225, -s * 0.225, s * 0.45, s * 0.45))
-    p.setBrush(QtGui.QColor("#31507F"))
-    p.drawEllipse(QtCore.QRectF(-s * 0.085, -s * 0.085, s * 0.17, s * 0.17))
-    p.restore()
+        image.save()
+        image.rotate(i * 45)
+        image.drawRoundedRect(
+            QtCore.QRectF(-text * 0.055, -text * 0.315, text * 0.11, text * 0.115),
+            text * 0.022,
+            text * 0.022,
+        )
+        image.restore()
+    image.drawEllipse(
+        QtCore.QRectF(-text * 0.225, -text * 0.225, text * 0.45, text * 0.45)
+    )
+    image.setBrush(QtGui.QColor("#31507F"))
+    image.drawEllipse(
+        QtCore.QRectF(-text * 0.085, -text * 0.085, text * 0.17, text * 0.17)
+    )
+    image.restore()
 
-    p.end()
+    image.end()
     return pm
 
 
-def png_bytes(pm):
-    """Pixmap.save 只认 QIODevice，Python 的 BytesIO 不行，用 QBuffer。"""
+def _png_bytes(pm):
+    """Pixmap.save 只认 QIODevice，Python 的
+    BytesIO 不行，用 QBuffer。
+    """
     buf = QtCore.QBuffer()
     buf.open(QtCore.QIODevice.WriteOnly)
     pm.save(buf, "PNG")
@@ -76,33 +86,41 @@ def png_bytes(pm):
     return data
 
 
-def build_ico(path):
-    images = [(size, png_bytes(draw(size))) for size in SIZES]
+def _build_ico(path):
+    images = [(size, _png_bytes(_draw(size))) for size in _SIZES]
     out = bytearray(struct.pack("<HHH", 0, 1, len(images)))
     offset = 6 + 16 * len(images)
     for size, data in images:
-        out += struct.pack("<BBBBHHII",
-                           size if size < 256 else 0,
-                           size if size < 256 else 0,
-                           0, 0, 1, 32, len(data), offset)
+        out += struct.pack(
+            "<BBBBHHII",
+            size if size < 256 else 0,
+            size if size < 256 else 0,
+            0,
+            0,
+            1,
+            32,
+            len(data),
+            offset,
+        )
         offset += len(data)
     for _size, data in images:
         out += data
     Path(path).write_bytes(bytes(out))
-    return sum(len(d) for _s, d in images)
+    return sum(len(item) for _s, item in images)
 
 
 def main():
-    # 必须有 Python 侧的引用：QApplication 的 C++ 对象一旦被回收，Qt 就崩
+    # 必须有 Python 侧的引用：QApplication 的 C++ 对象一旦被回收，Qt
+    # 就崩
     _app = QtWidgets.QApplication(sys.argv)
-    total = build_ico(OUT)
+    total = _build_ico(_OUT)
     # 回读确认能被 Qt 正常解析
-    icon = QtGui.QIcon(str(OUT))
+    icon = QtGui.QIcon(str(_OUT))
     sizes = icon.availableSizes()
-    print("已生成 {}（{:.1f} KB）".format(OUT, total / 1024))
-    print("Qt 回读到的尺寸：{}".format([s.width() for s in sizes]))
+    print(f"已生成 {_OUT}（{total / 1024:.1f} KB）")
+    print(f"Qt 回读到的尺寸：{[siz.width() for siz in sizes]}")
     if not sizes:
-        print("✗ 生成的 ico 无法被 Qt 识别")
+        print("× 生成的 ico 无法被 Qt 识别")
         _app.quit()
         return 1
     _app.quit()

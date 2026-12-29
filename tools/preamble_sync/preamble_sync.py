@@ -1,21 +1,21 @@
-"""Verify and synchronize the Math-Note preamble with its eleven note repositories."""
+"""校验并同步 Math-Note 导言区与十一本笔记仓库。"""
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app_paths
 
 SOURCE = Path("Learning/LaTeXTemplate/Math-Note/preamble")
-NOTES = (
+_NOTES = (
     "Algebra",
     "Algebraic_Topology",
     "Commutative_Algebra",
@@ -28,13 +28,13 @@ NOTES = (
     "Spectral_Theory",
     "Topological_Vector_Space",
 )
-TARGETS = tuple(Path("Learning/LaTeXNotes") / note / "preamble" for note in NOTES)
+TARGETS = tuple(Path("Learning/LaTeXNotes") / note / "preamble" for note in _NOTES)
 BACKUP_ROOT = Path(".workbuddy/backup/preamble-sync")
-SCHEMA = 1
+_SCHEMA = 1
 
 
 class Conflict(Exception):
-    """An unexpected path, file state or confirmation."""
+    """出现预期外的路径、文件状态或确认结果。"""
 
 
 def digest(data):
@@ -42,30 +42,34 @@ def digest(data):
 
 
 def json_bytes(value):
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    return (
+        json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    ).encode("utf-8")
 
 
-def reject_redirect(path, info):
-    windows_reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+def _reject_redirect(path, info):
+    windows_reparse = (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
     if stat.S_ISLNK(info.st_mode) or windows_reparse:
         raise Conflict(f"样式路径不能是符号链接或重解析点：{path}")
 
 
-def safe_path(root, relative):
-    """Require ordinary path components inside the selected workspace."""
+def _safe_path(root, relative):
+    """要求路径各段都在所选工作区内且为普通路径。"""
     path = root
     for name in relative.parts:
         path = path / name
         try:
-            reject_redirect(path, path.lstat())
+            _reject_redirect(path, path.lstat())
         except FileNotFoundError:
             pass
     return path
 
 
-def read_file(path):
+def _read_file(path):
     info = path.lstat()
-    reject_redirect(path, info)
+    _reject_redirect(path, info)
     if not stat.S_ISREG(info.st_mode):
         raise Conflict(f"样式不是普通文件：{path}")
     if info.st_nlink > 1:
@@ -73,9 +77,9 @@ def read_file(path):
     return path.read_bytes()
 
 
-def inventory(directory):
-    """Read an entire ordinary file tree, keyed by relative POSIX path."""
-    reject_redirect(directory, directory.lstat())
+def _inventory(directory):
+    """读取整棵普通文件树，按相对 POSIX 路径建索引。"""
+    _reject_redirect(directory, directory.lstat())
     if not directory.is_dir():
         raise Conflict(f"样式路径不是目录：{directory}")
     files = {}
@@ -84,7 +88,7 @@ def inventory(directory):
     def visit(folder):
         for path in sorted(folder.iterdir()):
             info = path.lstat()
-            reject_redirect(path, info)
+            _reject_redirect(path, info)
             name = path.relative_to(directory).as_posix()
             if name.casefold() in seen or "\\" in name or ":" in name:
                 raise Conflict(f"样式路径无法在不同系统中安全区分：{path}")
@@ -92,7 +96,7 @@ def inventory(directory):
             if stat.S_ISDIR(info.st_mode):
                 visit(path)
             else:
-                files[name] = read_file(path)
+                files[name] = _read_file(path)
 
     visit(directory)
     if not files:
@@ -100,11 +104,11 @@ def inventory(directory):
     return files
 
 
-def hashes(files):
+def _hashes(files):
     return {name: digest(data) for name, data in sorted(files.items())}
 
 
-def validate_source(files):
+def _validate_source(files):
     for name, data in files.items():
         if name.endswith((".tex", ".sty")):
             if data.startswith(b"\xef\xbb\xbf") or b"\r" in data:
@@ -115,91 +119,125 @@ def validate_source(files):
                 raise Conflict(f"样式不是 UTF-8：{name}") from error
 
 
-def read_targets(root):
-    return {target: inventory(safe_path(root, target)) for target in TARGETS}
+def _read_targets(root):
+    return {target: _inventory(_safe_path(root, target)) for target in TARGETS}
 
 
-def differences(expected, actual):
-    return sorted(name for name in expected.keys() | actual.keys()
-                  if expected.get(name) != actual.get(name))
+def _differences(expected, actual):
+    return sorted(
+        name
+        for name in expected.keys() | actual.keys()
+        if expected.get(name) != actual.get(name)
+    )
 
 
 def baseline(root, manifest, from_directory=None):
-    reference = from_directory if from_directory is not None else safe_path(root, SOURCE)
-    source_hashes = hashes(inventory(reference))
-    notes = read_targets(root)
-    drift = [f"{target.as_posix()}/{name}" for target, files in notes.items()
-             for name in differences(source_hashes, hashes(files))]
+    reference = (
+        from_directory if from_directory is not None else _safe_path(root, SOURCE)
+    )
+    source_hashes = _hashes(_inventory(reference))
+    notes = _read_targets(root)
+    drift = [
+        f"{target.as_posix()}/{name}"
+        for target, files in notes.items()
+        for name in _differences(source_hashes, _hashes(files))
+    ]
     if drift:
         raise Conflict("无法登记基线，以下文件与基准树不同：\n" + "\n".join(drift))
     with manifest.open("xb") as stream:
-        stream.write(json_bytes({"schema": SCHEMA, "files": source_hashes}))
+        stream.write(json_bytes({"schema": _SCHEMA, "files": source_hashes}))
     print(f"已登记 12 份样式同源的基线：{manifest}")
 
 
-def read_baseline(manifest):
+def _read_baseline(manifest):
     document = json.loads(manifest.read_text(encoding="utf-8"))
-    if not isinstance(document, dict) or type(document.get("schema")) is not int or document["schema"] != SCHEMA:
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schema")) is not int
+        or document["schema"] != _SCHEMA
+    ):
         raise Conflict(f"未知基线格式：{manifest}")
     files = document.get("files")
     if not isinstance(files, dict) or not files:
         raise Conflict(f"基线没有文件：{manifest}")
     for name, value in files.items():
         path = PurePosixPath(name)
-        if (not name or path.is_absolute() or path.as_posix() != name
-                or any(part in {".", ".."} for part in path.parts)
-                or "\\" in name or ":" in name
-                or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)):
+        if (
+            not name
+            or path.is_absolute()
+            or path.as_posix() != name
+            or any(part in {".", ".."} for part in path.parts)
+            or "\\" in name
+            or ":" in name
+            or not isinstance(value, str)
+            or not re.fullmatch("[0-9a-f]{64}", value)
+        ):
             raise Conflict(f"基线含有无效的相对路径或摘要：{name}")
     if len({name.casefold() for name in files}) != len(files):
         raise Conflict("基线含有仅大小写不同的重复路径。")
     return files
 
 
-def check(root):
-    source = hashes(inventory(safe_path(root, SOURCE)))
-    notes = read_targets(root)
-    drift = [f"{target.as_posix()}/{name}" for target, files in notes.items()
-             for name in differences(source, hashes(files))]
+def _check(root):
+    source = _hashes(_inventory(_safe_path(root, SOURCE)))
+    notes = _read_targets(root)
+    drift = [
+        f"{target.as_posix()}/{name}"
+        for target, files in notes.items()
+        for name in _differences(source, _hashes(files))
+    ]
     if drift:
         raise Conflict("以下文件和当前 Math-Note 样式不同：\n" + "\n".join(drift))
     print(f"样式一致：1 份 Math-Note、{len(TARGETS)} 本笔记，各 {len(source)} 个文件。")
 
 
 def make_plan(root, manifest):
-    base = read_baseline(manifest)
-    source_files = inventory(safe_path(root, SOURCE))
-    validate_source(source_files)
-    source = hashes(source_files)
+    base = _read_baseline(manifest)
+    source_files = _inventory(_safe_path(root, SOURCE))
+    _validate_source(source_files)
+    source = _hashes(source_files)
     removed = base.keys() - source.keys()
     if removed:
-        raise Conflict("模板删除或移动了基线文件，需先人工处理这些路径：\n"
-                       + "\n".join(sorted(removed)))
+        raise Conflict(
+            "模板删除或移动了基线文件，需先人工处理这些路径：\n"
+            + "\n".join(sorted(removed))
+        )
 
-    notes = read_targets(root)
+    notes = _read_targets(root)
     edits = []
     drift = []
     for target, files in notes.items():
-        current = hashes(files)
+        current = _hashes(files)
         for name in sorted(current.keys() | source.keys()):
             before, after = current.get(name), source.get(name)
             relative = target / name
             if name not in source or (before != after and before != base.get(name)):
                 drift.append(relative.as_posix())
             elif before != after:
-                path = safe_path(root, relative)
+                path = _safe_path(root, relative)
                 if before is None and path.exists():
                     drift.append(relative.as_posix())
                     continue
-                edits.append({"path": relative.as_posix(), "component": name,
-                              "before": before, "after": after})
+                edits.append(
+                    {
+                        "path": relative.as_posix(),
+                        "component": name,
+                        "before": before,
+                        "after": after,
+                    }
+                )
     if drift:
         raise Conflict("检测到超出基线或当前模板的变更，未同步：\n" + "\n".join(drift))
-    return {"schema": SCHEMA, "workspace": root.as_posix(), "baseline": base,
-            "source": source, "edits": edits}, source_files
+    return {
+        "schema": _SCHEMA,
+        "workspace": root.as_posix(),
+        "baseline": base,
+        "source": source,
+        "edits": edits,
+    }, source_files
 
 
-def show(plan):
+def _show(plan):
     for change in plan["edits"]:
         action = "新增" if change["before"] is None else "替换"
         print(f"{action} {change['path']}")
@@ -209,17 +247,19 @@ def show(plan):
 
 
 @contextmanager
-def lock(directory):
-    """Serialize applications in the same workspace."""
-    lock_path = safe_path(directory, Path("apply.lock"))
+def _lock(directory):
+    """串行化同一工作区内的应用操作。"""
+    lock_path = _safe_path(directory, Path("apply.lock"))
     with lock_path.open("a+b") as stream:
         stream.seek(0)
         try:
             if os.name == "nt":
                 import msvcrt
+
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             raise Conflict("另一个样式同步正在运行。") from error
@@ -228,8 +268,9 @@ def lock(directory):
 
 def replace_file(path, contents, staging):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix="component-", suffix=".pending",
-                                     dir=staging, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(
+        prefix="component-", suffix=".pending", dir=staging, delete=False
+    ) as stream:
         stream.write(contents)
         stream.flush()
         os.fsync(stream.fileno())
@@ -239,15 +280,15 @@ def replace_file(path, contents, staging):
 
 def apply(root, manifest, expect):
     plan, payload = make_plan(root, manifest)
-    if show(plan) != expect:
+    if _show(plan) != expect:
         raise Conflict("计划 SHA256 不匹配，请重新预览。")
     if not plan["edits"]:
         print("样式已一致。")
         return
 
-    backups = safe_path(root, BACKUP_ROOT)
+    backups = _safe_path(root, BACKUP_ROOT)
     backups.mkdir(parents=True, exist_ok=True)
-    with lock(backups):
+    with _lock(backups):
         if make_plan(root, manifest)[0] != plan:
             raise Conflict("计划在取得写入锁之前发生变化，请重新预览。")
         archive = Path(tempfile.mkdtemp(prefix="transaction-", dir=backups))
@@ -257,7 +298,7 @@ def apply(root, manifest, expect):
             if edit["before"] is None:
                 continue
             relative = Path(edit["path"])
-            previous = read_file(safe_path(root, relative))
+            previous = _read_file(_safe_path(root, relative))
             if digest(previous) != edit["before"]:
                 raise Conflict(f"文件在备份时发生变化：{relative}")
             destination = archive / "before" / relative
@@ -270,19 +311,21 @@ def apply(root, manifest, expect):
             raise Conflict("文件在备份期间发生变化，未写入任何样式。")
         staging = archive / "staging"
         staging.mkdir()
-        with (archive / "applied.jsonl").open("x", encoding="utf-8", newline="") as journal:
+        with (archive / "applied.jsonl").open(
+            "x", encoding="utf-8", newline=""
+        ) as journal:
             for edit in plan["edits"]:
                 relative = Path(edit["path"])
-                path = safe_path(root, relative)
-                before = digest(read_file(path)) if path.exists() else None
+                path = _safe_path(root, relative)
+                before = digest(_read_file(path)) if path.exists() else None
                 if before != edit["before"]:
                     raise Conflict(f"文件在同步期间发生变化：{path}")
                 replace_file(path, payload[edit["component"]], staging)
-                if digest(read_file(path)) != edit["after"]:
+                if digest(_read_file(path)) != edit["after"]:
                     raise Conflict(f"写入后核验失败：{path}")
                 journal.write(json.dumps(edit, ensure_ascii=False) + "\n")
                 journal.flush()
-        check(root)
+        _check(root)
         (archive / "complete").write_bytes(b"ok\n")
 
 
@@ -304,11 +347,11 @@ def main(argv=None):
     try:
         match args.command:
             case None | "check":
-                check(root)
+                _check(root)
             case "baseline":
                 baseline(root, args.manifest, args.from_directory)
             case "plan":
-                show(make_plan(root, args.manifest)[0])
+                _show(make_plan(root, args.manifest)[0])
                 print("预览完成，未写入。")
             case "apply":
                 apply(root, args.manifest, args.expect)

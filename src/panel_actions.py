@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 panel_actions.py — 工具的可视化表单（真正 GUI 化的那一层）
 
@@ -11,43 +9,47 @@ panel_actions.py — 工具的可视化表单（真正 GUI 化的那一层）
 保留「控制台」入口，后续再逐个把交互层抽出来。
 
 字段类型：text / int / path / file / choice / check
-字段可带 show_if=(字段名, 取值)，不满足时整行隐藏、且不参与拼参数。
+字段可带 show_if=（字段名，取值），不满足时整行隐藏、且不参与拼参数。
 """
-import os
+
 import codecs
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
+import panel_core as core
 from PySide6 import QtCore, QtGui, QtWidgets
 
-import panel_core as core
 
-
-def _px(n):
-    """按界面倍率换算尺寸。函数内 import —— panel_qt 反过来 import 本模块。"""
+def _px(count):
+    """按界面倍率换算尺寸。函数内 import —— panel_qt 反过来 import
+    本模块。
+    """
     import panel_qt
-    return panel_qt.px(n)
+
+    return panel_qt.px(count)
+
 
 def _clean_output(text):
     """去掉命令行回显、压缩空行，让结果区只剩信息本身。"""
     lines = []
     for line in text.splitlines():
-        s = line.rstrip()
-        stripped = s.strip()
+        item = line.rstrip()
+        stripped = item.strip()
         if stripped.startswith(("python ", "python3 ", "用法：", "Usage:")):
             continue
-        lines.append(s)
+        lines.append(item)
     out, blank = [], 0
-    for s in lines:
-        if not s.strip():
+    for item in lines:
+        if not item.strip():
             blank += 1
             if blank > 1:
                 continue
         else:
             blank = 0
-        out.append(s)
+        out.append(item)
     return "\n".join(out).strip()
 
 
@@ -58,50 +60,77 @@ def _repository_records(text, fields):
         return []
     records = data.get("repositories") if isinstance(data, dict) else None
     if not isinstance(records, list) or not all(
-            isinstance(r, dict) and fields <= r.keys() for r in records):
+        isinstance(record, dict) and fields <= record.keys() for record in records
+    ):
         return []
     return records
 
 
 def _parse_status_rows(text):
     rows = []
-    fields = {"area", "name", "branch", "changed_count", "ahead", "behind", "upstream", "diagnostic"}
-    for r in _repository_records(text, fields):
-        count = r["changed_count"]
-        tracking = "—" if r["ahead"] is None else f"{r['ahead']}/{r['behind']}"
-        rows.append([f"{r['area']} / {r['name']}", r["branch"] or "—",
-                     "?" if count is None else str(count), tracking,
-                     r["diagnostic"] or r["upstream"] or "无上游", r.get("last_fetch") or "未知"])
+    fields = {
+        "area",
+        "name",
+        "branch",
+        "changed_count",
+        "ahead",
+        "behind",
+        "upstream",
+        "diagnostic",
+    }
+    for record in _repository_records(text, fields):
+        count = record["changed_count"]
+        tracking = (
+            "—" if record["ahead"] is None else f"{record['ahead']}/{record['behind']}"
+        )
+        rows.append(
+            [
+                f"{record['area']} / {record['name']}",
+                record["branch"] or "—",
+                "?" if count is None else str(count),
+                tracking,
+                record["diagnostic"] or record["upstream"] or "无上游",
+                record.get("last_fetch") or "未知",
+            ]
+        )
     return rows
 
 
 def _status_summary(rows):
-    if not rows or any(r[2] == "?" for r in rows):
+    if not rows or any(row[2] == "?" for row in rows):
         return "仓库状态未完整读取"
-    dirty = sum(1 for r in rows if len(r) > 2 and r[2] not in ("0", "?"))
+    dirty = sum(1 for row in rows if len(row) > 2 and row[2] not in ("0", "?"))
     if dirty:
-        return "{} 个仓库，{} 个有未提交改动".format(len(rows), dirty)
-    return "{} 个仓库，全部干净".format(len(rows))
+        return f"{len(rows)} 个仓库，{dirty} 个有未提交改动"
+    return f"{len(rows)} 个仓库，全部干净"
 
 
 def _parse_repo_rows(text):
     rows = []
-    for r in _repository_records(text, {"area", "name", "issues", "notes"}):
-        if not all(isinstance(r[k], list) and all(isinstance(x, str) for x in r[k])
-                   for k in ("issues", "notes")):
+    for record in _repository_records(text, {"area", "name", "issues", "notes"}):
+        if not all(
+            isinstance(record[k], list) and all(isinstance(x, str) for x in record[k])
+            for k in ("issues", "notes")
+        ):
             return []
-        result = "⚠ " + " · ".join(r["issues"]) if r["issues"] else "✓ 规范检查通过"
-        rows.append([r["area"], r["name"], " · ".join([result, *r["notes"]])])
+        result = (
+            "! " + " · ".join(record["issues"])
+            if record["issues"]
+            else "√ 规范检查通过"
+        )
+        rows.append(
+            [record["area"], record["name"], " · ".join([result, *record["notes"]])]
+        )
     return rows
 
 
 def _repo_summary(rows):
     if not rows:
         return "未取得巡检结果"
-    bad = [r for r in rows if not r[2].startswith("✓")]
+    bad = [row for row in rows if not row[2].startswith("√")]
     if bad:
-        return "{} 个仓库，{} 个有问题".format(len(rows), len(bad))
-    return "{} 个仓库，全部通过".format(len(rows))
+        return f"{len(rows)} 个仓库，{len(bad)} 个有问题"
+    return f"{len(rows)} 个仓库，全部通过"
 
 
 def _parse_clean_rows(text):
@@ -109,14 +138,15 @@ def _parse_clean_rows(text):
     rows = []
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        s = line.strip()
-        m = re.match(r"^\d+\.\s+(.+)$", s)
-        if not m:
+        item = line.strip()
+        match = re.match(r"^\d+\.\s+(.+)$", item)
+        if not match:
             continue
-        path = m.group(1)
+        path = match.group(1)
         detail = lines[i + 1].strip() if i + 1 < len(lines) else ""
         # 详情行形如「5 个文件  256 KB   .aux, .gz, .log」
-        # 大小占几个 token 不定（256 KB / 1.2 MB），类型段从第一个以 . 开头的 token 起
+        # 大小占几个 token 不定（256 KB / 1.2 MB），类型段从第一个以 .
+        # 开头的 token 起
         tokens = detail.split()
         count = " ".join(tokens[:2])
         size_parts, kinds = [], ""
@@ -137,12 +167,13 @@ def _clean_summary(rows):
             total += int(digits.group(1))
     if not rows:
         return "没有需要清理的编译产物"
-    return "{} 个目录，共 {} 个文件".format(len(rows), total)
+    return f"{len(rows)} 个目录，共 {total} 个文件"
 
 
-# ---------------------------------------------------------------- 输出解析
+# 输出解析
 #
-# 工具的输出大多是「一行一条」的键值或列表，逐个写成表格比给一坨文本好用。
+# 工具的输出大多是「一行一条」的键值或列表，
+# 逐个写成表格比给一坨文本好用。
 # 解析不出结构时返回空列表，界面自动退回文本模式。
 
 
@@ -150,10 +181,10 @@ def _kv_rows(text):
     """「键：值」逐行 → 两列表。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        if not s or "：" not in s:
+        item = raw.strip()
+        if not item or "：" not in item:
             continue
-        key, _, value = s.partition("：")
+        key, _, value = item.partition("：")
         key, value = key.strip(), value.strip()
         if key and value:
             rows.append([key, value])
@@ -162,12 +193,23 @@ def _kv_rows(text):
 
 def _fallback_summary(text):
     """表格解析不出内容时，从输出里捞一句结论当摘要。"""
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    lines = [item.strip() for item in text.splitlines() if item.strip()]
     if not lines:
         return "无输出"
     for line in reversed(lines):
-        if any(k in line for k in ("没有", "已取消", "通过", "一致", "完成",
-                                   "无改动", "跳过", "失败")):
+        if any(
+            k in line
+            for k in (
+                "没有",
+                "已取消",
+                "通过",
+                "一致",
+                "完成",
+                "无改动",
+                "跳过",
+                "失败",
+            )
+        ):
             return line[:90]
     return lines[-1][:90]
 
@@ -176,10 +218,10 @@ def _parse_env_rows(text):
     """git_setup --check：环境检测项。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        if "：" not in s or s.startswith("【"):
+        item = raw.strip()
+        if "：" not in item or item.startswith("【"):
             continue
-        key, _, value = s.partition("：")
+        key, _, value = item.partition("：")
         key = key.strip()
         if key and value.strip():
             rows.append([key, value.strip()])
@@ -187,10 +229,10 @@ def _parse_env_rows(text):
 
 
 def _env_summary(rows):
-    bad = [r for r in rows if "✗" in r[1]]
+    bad = [row for row in rows if "×" in row[1]]
     if bad:
-        return "{} 项检查，{} 项有问题".format(len(rows), len(bad))
-    return "{} 项检查，全部正常".format(len(rows))
+        return f"{len(rows)} 项检查，{len(bad)} 项有问题"
+    return f"{len(rows)} 项检查，全部正常"
 
 
 def _parse_symbols_rows(text):
@@ -202,7 +244,7 @@ def _symbols_summary(rows):
     for key, value in rows:
         if key.startswith("模板符号"):
             return "模板符号 " + value
-    return "{} 项检查".format(len(rows))
+    return f"{len(rows)} 项检查"
 
 
 def _parse_new_note_rows(text):
@@ -213,64 +255,64 @@ def _parse_new_note_rows(text):
         if not raw.strip():
             continue
         indented = raw[:1].isspace()
-        s = raw.strip()
-        if not indented and s.endswith("："):
-            section = s[:-1]
+        item = raw.strip()
+        if not indented and item.endswith("："):
+            section = item[:-1]
             continue
-        rows.append([section, s])
+        rows.append([section, item])
     return rows
 
 
 def _new_note_summary(rows):
-    return "{} 个条目".format(len(rows))
+    return f"{len(rows)} 个条目"
 
 
 def _parse_outline_rows(text):
-    """outline_tool --check：✗ 第 N 行：问题。"""
+    """outline_tool --check：× 第 N 行：问题。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^✗\s*第\s*(\d+)\s*行：(.+)$", s)
-        if m:
-            rows.append([m.group(1), m.group(2)])
-    if not rows and "✓ 格式正确" in text:
-        rows.append(["整体", "✓ 格式正确"])
+        item = raw.strip()
+        match = re.match(r"^×\s*第\s*(\d+)\s*行：(.+)$", item)
+        if match:
+            rows.append([match.group(1), match.group(2)])
+    if not rows and "√ 格式正确" in text:
+        rows.append(["整体", "√ 格式正确"])
     return rows
 
 
 def _outline_summary(rows):
     if not rows:
         return "没有解析出问题"
-    if len(rows) == 1 and rows[0][1].startswith("✓"):
+    if len(rows) == 1 and rows[0][1].startswith("√"):
         return "格式正确"
-    return "{} 处问题".format(len(rows))
+    return f"{len(rows)} 处问题"
 
 
 def _parse_note_files(text):
     """note_tools：＋ 新建 / ~ 修改 的文件清单。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        if s.startswith("＋"):
-            rows.append(["新建", s[1:].strip()])
-        elif s.startswith("~"):
-            rows.append(["修改", s[1:].strip()])
+        item = raw.strip()
+        if item.startswith("＋"):
+            rows.append(["新建", item[1:].strip()])
+        elif item.startswith("~"):
+            rows.append(["修改", item[1:].strip()])
     return rows
 
 
 def _note_summary(rows):
-    return "{} 个文件有变动".format(len(rows))
+    return f"{len(rows)} 个文件有变动"
 
 
 def _parse_sync_rows(text):
     """sync_paths：[OK] 文件:行 键 = 值 / [OK] 文件 -> 值。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^\[([^\]]+)\]\s+(.*)$", s)
-        if not m:
+        entry = raw.strip()
+        match = re.match(r"^\[([^\]]+)\]\s+(.*)$", entry)
+        if not match:
             continue
-        status, rest = m.group(1), m.group(2)
+        status, rest = match.group(1), match.group(2)
         if "->" in rest:
             item, _, value = rest.partition("->")
             rows.append([status, item.strip(), "→", value.strip()])
@@ -286,44 +328,44 @@ def _parse_sync_rows(text):
 
 
 def _sync_summary(rows):
-    bad = [r for r in rows if r[0] != "OK"]
+    bad = [row for row in rows if row[0] != "OK"]
     if bad:
-        return "{} 项检查，{} 项异常".format(len(rows), len(bad))
-    return "{} 项检查，全部正常".format(len(rows))
+        return f"{len(rows)} 项检查，{len(bad)} 项异常"
+    return f"{len(rows)} 项检查，全部正常"
 
 
 def _parse_commit_rows(text):
     """commit --dry-run：待提交文件清单。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^([?MADRCU!]{1,2})\s+(.+)$", s)
-        if m:
-            rows.append([m.group(1), m.group(2).strip()])
+        item = raw.strip()
+        match = re.match(r"^([?MADRCU!]{1,2})\s+(.+)$", item)
+        if match:
+            rows.append([match.group(1), match.group(2).strip()])
     return rows
 
 
 def _commit_summary(rows):
     if not rows:
         return "没有待提交的改动"
-    return "{} 个文件待提交".format(len(rows))
+    return f"{len(rows)} 个文件待提交"
 
 
 def _parse_collection_rows(text):
     """video2text --collections：ID | 标题 | 进度。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        if "|" not in s:
+        item = raw.strip()
+        if "|" not in item:
             continue
-        parts = [p.strip() for p in s.split("|")]
+        parts = [part.strip() for part in item.split("|")]
         if len(parts) >= 3:
             rows.append(parts[:3])
     return rows
 
 
 def _collection_summary(rows):
-    return "{} 个合集".format(len(rows))
+    return f"{len(rows)} 个合集"
 
 
 def _parse_spec_rows(text):
@@ -331,36 +373,36 @@ def _parse_spec_rows(text):
     rows = []
     cur = None
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^\[([^\]]+)\]\s+(.+)$", s)
-        if m:
-            cur = [m.group(1), m.group(2), ""]
+        item = raw.strip()
+        match = re.match(r"^\[([^\]]+)\]\s+(.+)$", item)
+        if match:
+            cur = [match.group(1), match.group(2), ""]
             rows.append(cur)
             continue
-        if cur is None or not s:
+        if cur is None or not item:
             continue
-        if s.startswith("↔"):
-            cur[2] = s.lstrip("↔ ").strip()
-        elif s.startswith("sha256"):
-            cur[2] = (cur[2] + "　" + s).strip()
+        if item.startswith("↔"):
+            cur[2] = item.lstrip("↔ ").strip()
+        elif item.startswith("sha256"):
+            cur[2] = (cur[2] + "　" + item).strip()
     return rows
 
 
 def _spec_summary(rows):
-    bad = [r for r in rows if r[0] not in ("一致", "OK")]
+    bad = [row for row in rows if row[0] not in ("一致", "OK")]
     if bad:
-        return "{} 份副本，{} 份不一致".format(len(rows), len(bad))
-    return "{} 份副本，全部一致".format(len(rows))
+        return f"{len(rows)} 份副本，{len(bad)} 份不一致"
+    return f"{len(rows)} 份副本，全部一致"
 
 
 def _parse_watch_rows(text):
     """watch_notes：[时间][pid][级别] 消息。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^\[([^\]]+)\]\[\d+\]\[(\w+)\]\s*(.*)$", s)
-        if m:
-            rows.append([m.group(1), m.group(2), m.group(3)])
+        item = raw.strip()
+        match = re.match(r"^\[([^\]]+)\]\[\d+\]\[(\w+)\]\s*(.*)$", item)
+        if match:
+            rows.append([match.group(1), match.group(2), match.group(3)])
     return rows
 
 
@@ -374,13 +416,13 @@ def _parse_pdf_rows(text):
     """pdf_upright：序号 文件 页数 尺寸 结论。"""
     rows = []
     for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^(\d+)\.\s+(.+?)\s{2,}(\d+)\s*页\s*(.*)$", s)
-        if not m:
+        item = raw.strip()
+        match = re.match(r"^(\d+)\.\s+(.+?)\s{2,}(\d+)\s*页\s*(.*)$", item)
+        if not match:
             continue
-        name, pages, rest = m.group(2), m.group(3), m.group(4).strip()
+        name, pages, rest = match.group(2), match.group(3), match.group(4).strip()
         # 尺寸与结论之间是全角空格
-        parts = [p.strip() for p in rest.split("　") if p.strip()]
+        parts = [part.strip() for part in rest.split("　") if part.strip()]
         size = parts[0] if parts else ""
         verdict = parts[1] if len(parts) > 1 else (parts[0] if parts else "")
         if len(parts) == 1:
@@ -392,72 +434,80 @@ def _parse_pdf_rows(text):
 def _pdf_summary(rows):
     if not rows:
         return "没有扫描到 PDF"
-    need = [r for r in rows if "跳过" not in r[3]]
+    need = [row for row in rows if "跳过" not in row[3]]
     if need:
-        return "{} 个 PDF，{} 个需要转正".format(len(rows), len(need))
-    return "{} 个 PDF，都不需要转正".format(len(rows))
+        return f"{len(rows)} 个 PDF，{len(need)} 个需要转正"
+    return f"{len(rows)} 个 PDF，都不需要转正"
 
 
-# ---------------------------------------------------------------- 参数拼装
+# 参数拼装
 
 
-def _build_new_note(v):
-    args = [v["name"]]
-    if v["abbreviation"]:
-        args += ["--abbreviation", v["abbreviation"]]
-    if v["outline"]:
-        args += ["--outline", v["outline"]]
-    if v["levels"]:
-        args += ["--levels", v["levels"]]
-    if v["template"]:
-        args += ["--template", v["template"]]
-    if v["dry"]:
+def _build_new_note(record):
+    args = [record["name"]]
+    if record["abbreviation"]:
+        args += ["--abbreviation", record["abbreviation"]]
+    if record["outline"]:
+        args += ["--outline", record["outline"]]
+    if record["levels"]:
+        args += ["--levels", record["levels"]]
+    if record["template"]:
+        args += ["--template", record["template"]]
+    if record["dry"]:
         args.append("--dry-run")
-    if v["intro"]:
+    if record["intro"]:
         args.append("--intro")
-    if v["summary"]:
+    if record["summary"]:
         args.append("--summary")
-    if v["push"]:
+    if record["push"]:
         args.append("--push")
     return args
 
 
-def _build_clean_aux(v):
-    areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
-             "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
-    if v["area"] not in areas:
+def _build_clean_aux(record):
+    areas = {
+        "整个工作区": "all",
+        "Learning/LaTeXNotes": "notes",
+        "Learning/LaTeXTemplate": "template",
+        "WorkingTools": "tools",
+    }
+    if record["area"] not in areas:
         raise ValueError("请选择扫描区域")
-    args = ["--area", areas[v["area"]]]
-    if v["with_pdf"]:
+    args = ["--area", areas[record["area"]]]
+    if record["with_pdf"]:
         args.append("--with-pdf")
-    if v["write"]:
+    if record["write"]:
         args.append("--write")
     return args
 
 
-def _build_outline(v):
-    mode = v["mode"]
+def _build_outline(record):
+    mode = record["mode"]
     if mode == "校验大纲":
-        args = ["--check", v["md"]]
-        if v["fix"]:
+        args = ["--check", record["md"]]
+        if record["fix"]:
             args.append("--write-levels")
         return args
     if mode == "导出大纲":
-        args = ["--export", v["note"]]
-        if v["out"]:
-            args.append(v["out"])
+        args = ["--export", record["note"]]
+        if record["out"]:
+            args.append(record["out"])
         return args
-    return ["--from-text", v["list"]]
+    return ["--from-text", record["list"]]
 
 
-def _build_repo_check(v):
-    areas = {"整个工作区": "all", "Learning/LaTeXNotes": "notes",
-             "Learning/LaTeXTemplate": "template", "WorkingTools": "tools"}
-    return ["--area", areas.get(v["area"], "all"), "--json"]
+def _build_repo_check(record):
+    areas = {
+        "整个工作区": "all",
+        "Learning/LaTeXNotes": "notes",
+        "Learning/LaTeXTemplate": "template",
+        "WorkingTools": "tools",
+    }
+    return ["--area", areas.get(record["area"], "all"), "--json"]
 
 
-def _build_check_sensitive(v):
-    return ["--tracked"] if v["tracked"] else []
+def _build_check_sensitive(record):
+    return ["--tracked"] if record["tracked"] else []
 
 
 def _build_sync_paths(_v):
@@ -468,47 +518,50 @@ def _menu_args(tool_id):
     return core.launcher.menu_args(core.tool_by_id(tool_id)[3], core.WORKSPACE)
 
 
-def _build_commit(v):
+def _build_commit(record):
     args = []
-    if v["path"]:
-        args += ["--path", v["path"]]
-    if v["dry"]:
+    if record["path"]:
+        args += ["--path", record["path"]]
+    if record["dry"]:
         args.append("--dry-run")
-    if v["yes"]:
+    if record["yes"]:
         args.append("-y")
-    if v["msg"]:
-        args.append(v["msg"])
+    if record["msg"]:
+        args.append(record["msg"])
     return args
 
 
-def _build_spec_sync(v):
-    return {"只检查": ["--check"], "直接同步": ["--write"],
-            "防呆同步": ["--sync-if-safe"]}.get(v["mode"], ["--check"])
+def _build_spec_sync(record):
+    return {
+        "只检查": ["--check"],
+        "直接同步": ["--write"],
+        "防呆同步": ["--sync-if-safe"],
+    }.get(record["mode"], ["--check"])
 
 
-def _build_pdf_upright(v):
-    if v["outdir"] and v["in_place"]:
+def _build_pdf_upright(record):
+    if record["outdir"] and record["in_place"]:
         raise ValueError("另存目录和就地覆盖只能选一项")
-    if not v["dry"] and not (v["outdir"] or v["in_place"]):
+    if not record["dry"] and not (record["outdir"] or record["in_place"]):
         raise ValueError("请指定另存目录或明确勾选就地覆盖")
-    args = [v["input"]]
-    if v["in_place"]:
+    args = [record["input"]]
+    if record["in_place"]:
         args.append("--in-place")
-    if v["recursive"]:
+    if record["recursive"]:
         args.append("-r")
-    if v["outdir"]:
-        args += ["-o", v["outdir"]]
-    if v["ccw"]:
+    if record["outdir"]:
+        args += ["-o", record["outdir"]]
+    if record["ccw"]:
         args.append("--ccw")
-    if v["dry"]:
+    if record["dry"]:
         args.append("--dry")
     return args
 
 
-def _build_watch_notes(v):
-    args = ["--dir", v["dir"]] if v["dir"] else []
-    args += ["--interval", str(v["interval"])]
-    if v["once"]:
+def _build_watch_notes(record):
+    args = ["--dir", record["dir"]] if record["dir"] else []
+    args += ["--interval", str(record["interval"])]
+    if record["once"]:
         args.append("--once")
     return args
 
@@ -518,45 +571,45 @@ def _watch_repo_choices():
     root = core.WORKSPACE / "Learning/LaTeXNotes"
     if not root.is_dir():
         return []
-    return [p.name for p in sorted(root.iterdir()) if (p / ".git").is_dir()]
+    return [path.name for path in sorted(root.iterdir()) if (path / ".git").is_dir()]
 
 
-def _build_symbols(v):
-    action = v["action"]
+def _build_symbols(record):
+    action = record["action"]
     if action.startswith("回填"):
         args = ["--merge"]
     elif action == "刷新补全":
         args = ["--cwl"]
     elif action == "删除符号":
         args = ["--drop"]
-        if v["drop"]:
-            args += [w for w in v["drop"].split() if w]
+        if record["drop"]:
+            args += [part for part in record["drop"].split() if part]
     elif action == "提取到档案":
         # 只写工具自己的提取档案，不动模板
         return ["--extract"]
     elif action == "引入新记号":
-        args = ["--add-name", v["add_name"], "--add-def", v["add_def"]]
-        if v["add_comment"]:
-            args += ["--add-comment", v["add_comment"]]
-        if v["add_overwrite"]:
+        args = ["--add-name", record["add_name"], "--add-def", record["add_def"]]
+        if record["add_comment"]:
+            args += ["--add-comment", record["add_comment"]]
+        if record["add_overwrite"]:
             args.append("--add-overwrite")
         return args
     else:
         raise ValueError("未知符号操作")
-    if v["write"]:
+    if record["write"]:
         args.append("--write")
     return args
 
 
-def _build_progress(v):
-    args = ["--root", v["root"], "--port", str(v["port"])]
-    if v["allow_open"]:
+def _build_progress(record):
+    args = ["--root", record["root"], "--port", str(record["port"])]
+    if record["allow_open"]:
         args.append("--allow-open")
     return args
 
 
-def _build_video2text(v):
-    op = v["op"]
+def _build_video2text(record):
+    op = record["op"]
     if op == "列出合集":
         return ["--collections"]
     if op == "补做失败项":
@@ -564,94 +617,94 @@ def _build_video2text(v):
     if op == "锁状态诊断":
         return ["--lock-status"]
     if op == "导出合集 ZIP":
-        args = ["--export-collection", v["collection_id"]]
-        if v["export_to"]:
-            args += ["--export-to", v["export_to"]]
+        args = ["--export-collection", record["collection_id"]]
+        if record["export_to"]:
+            args += ["--export-to", record["export_to"]]
         return args
     if op == "同步标题文件夹":
-        return ["--sync-titles", v["collection_id"]]
+        return ["--sync-titles", record["collection_id"]]
 
     args = []
-    if v["url"]:
-        args.append(v["url"])
-    if v["mode"] != "默认":
-        args += ["--mode", v["mode"]]
-    if v["lang"]:
-        args += ["--lang", v["lang"]]
-    if v["model"]:
-        args += ["--model", v["model"]]
-    if v["model_dir"]:
-        args += ["--model-dir", v["model_dir"]]
-    if v["whisper_lang"]:
-        args += ["--whisper-language", v["whisper_lang"]]
-    if v["device"] != "默认":
-        args += ["--device", v["device"]]
-    if v["compute_type"]:
-        args += ["--compute-type", v["compute_type"]]
-    if v["outdir"]:
-        args += ["-o", v["outdir"]]
-    if v["cookies"]:
-        args += ["--cookies", v["cookies"]]
-    if v["refresh"]:
+    if record["url"]:
+        args.append(record["url"])
+    if record["mode"] != "默认":
+        args += ["--mode", record["mode"]]
+    if record["lang"]:
+        args += ["--lang", record["lang"]]
+    if record["model"]:
+        args += ["--model", record["model"]]
+    if record["model_dir"]:
+        args += ["--model-dir", record["model_dir"]]
+    if record["whisper_lang"]:
+        args += ["--whisper-language", record["whisper_lang"]]
+    if record["device"] != "默认":
+        args += ["--device", record["device"]]
+    if record["compute_type"]:
+        args += ["--compute-type", record["compute_type"]]
+    if record["outdir"]:
+        args += ["-o", record["outdir"]]
+    if record["cookies"]:
+        args += ["--cookies", record["cookies"]]
+    if record["refresh"]:
         args.append("--refresh")
-    if v["single"]:
+    if record["single"]:
         args.append("--single")
-    if v["all_parts"]:
+    if record["all_parts"]:
         args.append("--all-parts")
-    if v["force_whisper"]:
+    if record["force_whisper"]:
         args.append("--force-whisper")
-    if v["keep_audio"]:
+    if record["keep_audio"]:
         args.append("--keep-audio")
-    if v["no_vad"]:
+    if record["no_vad"]:
         args.append("--no-vad")
-    if v["no_cookies"]:
+    if record["no_cookies"]:
         args.append("--no-cookies")
-    if v["browser_cookies"]:
+    if record["browser_cookies"]:
         args.append("--use-browser-cookies")
     return args
 
 
-def _build_manager(v):
-    op = v["op"]
+def _build_manager(record):
+    op = record["op"]
     if op == "显示各仓库状态":
         return ["--status", "--json"]
     if op == "设置笔记根目录":
-        return ["--set-root", v["root"]]
+        return ["--set-root", record["root"]]
     raise ValueError("提交、推送和建仓请使用命令行面板的仓库选择流程")
 
 
-def _build_note_tools(v):
-    args = ["--note", v["note"]]
-    action = v["action"]
+def _build_note_tools(record):
+    args = ["--note", record["note"]]
+    action = record["action"]
     if action == "提交并推送":
         args += ["--action", "commit"]
     elif action == "切换习题编排模式":
         args += ["--action", "exercise"]
     else:
         args += ["--action", "intro-summary"]
-        args += ["--scope", v["scope"]]
-        if v["yes"]:
+        args += ["--scope", record["scope"]]
+        if record["yes"]:
             args.append("--yes")
     return args
 
 
-def _build_git_setup(v):
-    op = v["op"]
+def _build_git_setup(record):
+    op = record["op"]
     if op == "检测环境":
         return ["--check"]
     if op == "配置 Git 账户":
         args = ["--account"]
-        if v["name"]:
-            args += ["--name", v["name"]]
-        if v["email"]:
-            args += ["--email", v["email"]]
+        if record["name"]:
+            args += ["--name", record["name"]]
+        if record["email"]:
+            args += ["--email", record["email"]]
         return args
     args = ["--ssh"]
-    if v["gen_key"]:
+    if record["gen_key"]:
         args.append("--gen-key")
-    if v["write_443"]:
+    if record["write_443"]:
         args.append("--write-443")
-    if v["test"]:
+    if record["test"]:
         args.append("--test")
     return args
 
@@ -661,53 +714,97 @@ def _note_choices():
     root = core.WORKSPACE / "Learning/LaTeXNotes"
     if not root.is_dir():
         return []
-    names = [p.name for p in sorted(root.iterdir())
-             if p.is_dir() and (p / "main.tex").is_file()]
+    names = [
+        path.name
+        for path in sorted(root.iterdir())
+        if path.is_dir() and (path / "main.tex").is_file()
+    ]
     return names
 
 
-def _build_materials(v):
+def _build_materials(record):
     args = _menu_args("20")
-    if v["book"]:
-        args += ["--book", v["book"]]
-    if v["heads"]:
+    if record["book"]:
+        args += ["--book", record["book"]]
+    if record["heads"]:
         args.append("--heads")
         args += ["--manifest", "--toc", "--fresh"]
     return args
 
 
-def _build_terms(v):
-    return ["lint", "--book", v["book"]] if v["book"] else ["lint"]
+def _build_terms(record):
+    return ["lint", "--book", record["book"]] if record["book"] else ["lint"]
 
 
-# ---------------------------------------------------------------- 表单规格
+# 表单规格
 
 SPECS = {
     "3": {
         "title": "符号库管理",
         "desc": "在模板内维护符号，或刷新 TeXstudio 补全。跨书分发请先用 preamble_sync 生成计划。",
         "fields": [
-            {"key": "action", "label": "操作", "type": "choice",
-             "choices": ["回填（笔记 → 模板）", "刷新补全", "删除符号", "提取到档案", "引入新记号"],
-             "default": "回填（笔记 → 模板）"},
-            {"key": "drop", "label": "要删除的符号名", "type": "text",
-             "placeholder": "多个用空格分隔", "show_if": ("action", "删除符号")},
-            {"key": "add_name", "label": "命令名", "type": "text",
-             "placeholder": "只允许字母，不含反斜杠", "show_if": ("action", "引入新记号")},
-            {"key": "add_def", "label": "定义", "type": "text",
-             "placeholder": "例如 \\operatorname{Orb}", "show_if": ("action", "引入新记号")},
-            {"key": "add_comment", "label": "注释", "type": "text",
-             "placeholder": "可空", "show_if": ("action", "引入新记号")},
-            {"key": "add_overwrite", "label": "覆盖同名已有定义", "type": "check",
-             "default": False, "danger": True, "show_if": ("action", "引入新记号")},
-            {"key": "write", "label": "真正写入（默认仅预览）", "type": "check", "default": False,
-             "danger": True,
-             "show_if": ("action", ["回填（笔记 → 模板）", "刷新补全", "删除符号"])},
+            {
+                "key": "action",
+                "label": "操作",
+                "type": "choice",
+                "choices": [
+                    "回填（笔记 → 模板）",
+                    "刷新补全",
+                    "删除符号",
+                    "提取到档案",
+                    "引入新记号",
+                ],
+                "default": "回填（笔记 → 模板）",
+            },
+            {
+                "key": "drop",
+                "label": "要删除的符号名",
+                "type": "text",
+                "placeholder": "多个用空格分隔",
+                "show_if": ("action", "删除符号"),
+            },
+            {
+                "key": "add_name",
+                "label": "命令名",
+                "type": "text",
+                "placeholder": "只允许字母，不含反斜杠",
+                "show_if": ("action", "引入新记号"),
+            },
+            {
+                "key": "add_def",
+                "label": "定义",
+                "type": "text",
+                "placeholder": "例如 \\operatorname{Orb}",
+                "show_if": ("action", "引入新记号"),
+            },
+            {
+                "key": "add_comment",
+                "label": "注释",
+                "type": "text",
+                "placeholder": "可空",
+                "show_if": ("action", "引入新记号"),
+            },
+            {
+                "key": "add_overwrite",
+                "label": "覆盖同名已有定义",
+                "type": "check",
+                "default": False,
+                "danger": True,
+                "show_if": ("action", "引入新记号"),
+            },
+            {
+                "key": "write",
+                "label": "真正写入（默认仅预览）",
+                "type": "check",
+                "default": False,
+                "danger": True,
+                "show_if": ("action", ["回填（笔记 → 模板）", "刷新补全", "删除符号"]),
+            },
         ],
         "build": _build_symbols,
         "result": {
             "kind": "table",
-            "columns": ['检查项', '结果'],
+            "columns": ["检查项", "结果"],
             "parse": _parse_symbols_rows,
             "summary": _symbols_summary,
         },
@@ -717,11 +814,19 @@ SPECS = {
         "desc": "在浏览器启动只读工作台。保存审核记录请使用命令行总面板第 4 项，按书核验身份并授权。",
         "script": "progress/workbench_server.py",
         "fields": [
-            {"key": "root", "label": "笔记根目录", "type": "path",
-             "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes")},
+            {
+                "key": "root",
+                "label": "笔记根目录",
+                "type": "path",
+                "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes"),
+            },
             {"key": "port", "label": "端口", "type": "int", "default": 7656},
-            {"key": "allow_open", "label": "允许调起 TeXstudio（不授权 TeX 写入）",
-             "type": "check", "default": False},
+            {
+                "key": "allow_open",
+                "label": "允许调起 TeXstudio（不授权 TeX 写入）",
+                "type": "check",
+                "default": False,
+            },
         ],
         "build": _build_progress,
     },
@@ -729,58 +834,167 @@ SPECS = {
         "title": "视频转文字",
         "desc": "字幕优先，没有字幕时用本地 whisper 转写。",
         "fields": [
-            {"key": "op", "label": "操作", "type": "choice",
-             "choices": ["列出合集", "转写视频", "补做失败项", "导出合集 ZIP",
-                         "同步标题文件夹", "锁状态诊断"],
-             "default": "列出合集"},
-            {"key": "url", "label": "视频地址", "type": "text",
-             "placeholder": "BV 号或视频链接", "show_if": ("op", "转写视频")},
-            {"key": "mode", "label": "取源方式", "type": "choice",
-             "choices": ["默认", "subtitles", "auto", "whisper"], "default": "默认",
-             "show_if": ("op", "转写视频")},
-            {"key": "lang", "label": "字幕语言码", "type": "text", "placeholder": "如 ai-zh",
-             "show_if": ("op", "转写视频")},
-            {"key": "model", "label": "whisper 模型", "type": "text", "placeholder": "默认 medium",
-             "show_if": ("op", "转写视频")},
-            {"key": "model_dir", "label": "本地模型目录", "type": "path",
-             "placeholder": "可空", "show_if": ("op", "转写视频")},
-            {"key": "whisper_lang", "label": "转写语言", "type": "text",
-             "placeholder": "如 zh", "show_if": ("op", "转写视频")},
-            {"key": "device", "label": "设备", "type": "choice",
-             "choices": ["默认", "cpu", "cuda"], "default": "默认",
-             "show_if": ("op", "转写视频")},
-            {"key": "compute_type", "label": "计算精度", "type": "text",
-             "placeholder": "cpu 用 int8", "show_if": ("op", "转写视频")},
-            {"key": "outdir", "label": "输出根目录", "type": "path",
-             "placeholder": "留空用脚本同级 _data", "show_if": ("op", "转写视频")},
-            {"key": "cookies", "label": "cookie 文件", "type": "file",
-             "placeholder": "Netscape 格式，可空", "show_if": ("op", "转写视频")},
-            {"key": "single", "label": "只处理当前视频", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "all_parts", "label": "展开全部分 P", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "force_whisper", "label": "忽略字幕强制转写", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "keep_audio", "label": "保留音频", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "no_vad", "label": "关闭静音过滤", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "refresh", "label": "强制重做（含已成功的）", "type": "check", "default": False,
-             "show_if": ("op", "转写视频")},
-            {"key": "no_cookies", "label": "匿名探测（不用 cookie）", "type": "check",
-             "default": False, "show_if": ("op", "转写视频")},
-            {"key": "browser_cookies", "label": "借用浏览器登录态", "type": "check",
-             "default": False, "show_if": ("op", "转写视频")},
-            {"key": "collection_id", "label": "合集 ID", "type": "text",
-             "placeholder": "见「列出合集」的输出",
-             "show_if": ("op", ["导出合集 ZIP", "同步标题文件夹"])},
-            {"key": "export_to", "label": "ZIP 保存路径", "type": "path",
-             "placeholder": "留空用默认名", "show_if": ("op", "导出合集 ZIP")},
+            {
+                "key": "op",
+                "label": "操作",
+                "type": "choice",
+                "choices": [
+                    "列出合集",
+                    "转写视频",
+                    "补做失败项",
+                    "导出合集 ZIP",
+                    "同步标题文件夹",
+                    "锁状态诊断",
+                ],
+                "default": "列出合集",
+            },
+            {
+                "key": "url",
+                "label": "视频地址",
+                "type": "text",
+                "placeholder": "BV 号或视频链接",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "mode",
+                "label": "取源方式",
+                "type": "choice",
+                "choices": ["默认", "subtitles", "auto", "whisper"],
+                "default": "默认",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "lang",
+                "label": "字幕语言码",
+                "type": "text",
+                "placeholder": "如 ai-zh",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "model",
+                "label": "whisper 模型",
+                "type": "text",
+                "placeholder": "默认 medium",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "model_dir",
+                "label": "本地模型目录",
+                "type": "path",
+                "placeholder": "可空",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "whisper_lang",
+                "label": "转写语言",
+                "type": "text",
+                "placeholder": "如 zh",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "device",
+                "label": "设备",
+                "type": "choice",
+                "choices": ["默认", "cpu", "cuda"],
+                "default": "默认",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "compute_type",
+                "label": "计算精度",
+                "type": "text",
+                "placeholder": "cpu 用 int8",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "outdir",
+                "label": "输出根目录",
+                "type": "path",
+                "placeholder": "留空用脚本同级 _data",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "cookies",
+                "label": "cookie 文件",
+                "type": "file",
+                "placeholder": "Netscape 格式，可空",
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "single",
+                "label": "只处理当前视频",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "all_parts",
+                "label": "展开全部分 P",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "force_whisper",
+                "label": "忽略字幕强制转写",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "keep_audio",
+                "label": "保留音频",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "no_vad",
+                "label": "关闭静音过滤",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "refresh",
+                "label": "强制重做（含已成功的）",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "no_cookies",
+                "label": "匿名探测（不用 cookie）",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "browser_cookies",
+                "label": "借用浏览器登录态",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "转写视频"),
+            },
+            {
+                "key": "collection_id",
+                "label": "合集 ID",
+                "type": "text",
+                "placeholder": "见「列出合集」的输出",
+                "show_if": ("op", ["导出合集 ZIP", "同步标题文件夹"]),
+            },
+            {
+                "key": "export_to",
+                "label": "ZIP 保存路径",
+                "type": "path",
+                "placeholder": "留空用默认名",
+                "show_if": ("op", "导出合集 ZIP"),
+            },
         ],
         "build": _build_video2text,
         "result": {
             "kind": "table",
-            "columns": ['ID', '标题', '进度'],
+            "columns": ["ID", "标题", "进度"],
             "parse": _parse_collection_rows,
             "summary": _collection_summary,
         },
@@ -789,25 +1003,67 @@ SPECS = {
         "title": "新建笔记",
         "desc": "从模板复制骨架、清掉测试内容、初始化 git。默认只预演，确认无误再去掉勾选。",
         "fields": [
-            {"key": "name", "label": "笔记名", "type": "text",
-             "placeholder": "小写字母和数字，词间用连字符，例如 general-topology", "required": True},
-            {"key": "abbreviation", "label": "缩写", "type": "text",
-             "placeholder": "ASCII，例如 GT", "required": True},
-            {"key": "outline", "label": "大纲文件", "type": "file",
-             "placeholder": "可空；给了就按大纲生成章节骨架"},
-            {"key": "levels", "label": "层级", "type": "text",
-             "placeholder": "可空；例如 part,section"},
-            {"key": "template", "label": "模板目录", "type": "path",
-             "placeholder": "可空；默认 Learning/LaTeXTemplate/Math-Note"},
-            {"key": "dry", "label": "只预演，不写文件", "type": "check", "default": True},
-            {"key": "intro", "label": "骨架里建最外层导引", "type": "check", "default": False},
-            {"key": "summary", "label": "骨架里建各级小结", "type": "check", "default": False},
-            {"key": "push", "label": "建好后申请公开发布", "type": "check", "default": False},
+            {
+                "key": "name",
+                "label": "笔记名",
+                "type": "text",
+                "placeholder": "小写字母和数字，词间用连字符，例如 general-topology",
+                "required": True,
+            },
+            {
+                "key": "abbreviation",
+                "label": "缩写",
+                "type": "text",
+                "placeholder": "ASCII，例如 GT",
+                "required": True,
+            },
+            {
+                "key": "outline",
+                "label": "大纲文件",
+                "type": "file",
+                "placeholder": "可空；给了就按大纲生成章节骨架",
+            },
+            {
+                "key": "levels",
+                "label": "层级",
+                "type": "text",
+                "placeholder": "可空；例如 part,section",
+            },
+            {
+                "key": "template",
+                "label": "模板目录",
+                "type": "path",
+                "placeholder": "可空；默认 Learning/LaTeXTemplate/Math-Note",
+            },
+            {
+                "key": "dry",
+                "label": "只预演，不写文件",
+                "type": "check",
+                "default": True,
+            },
+            {
+                "key": "intro",
+                "label": "骨架里建最外层导引",
+                "type": "check",
+                "default": False,
+            },
+            {
+                "key": "summary",
+                "label": "骨架里建各级小结",
+                "type": "check",
+                "default": False,
+            },
+            {
+                "key": "push",
+                "label": "建好后申请公开发布",
+                "type": "check",
+                "default": False,
+            },
         ],
         "build": _build_new_note,
         "result": {
             "kind": "table",
-            "columns": ['类别', '条目'],
+            "columns": ["类别", "条目"],
             "parse": _parse_new_note_rows,
             "summary": _new_note_summary,
         },
@@ -816,20 +1072,50 @@ SPECS = {
         "title": "大纲工具",
         "desc": "校验已有大纲 md、从笔记导出大纲、或把缩进清单转成规范 md。",
         "fields": [
-            {"key": "mode", "label": "操作", "type": "choice",
-             "choices": ["校验大纲", "导出大纲", "从清单新建"], "default": "校验大纲"},
-            {"key": "md", "label": "大纲文件", "type": "file", "show_if": ("mode", "校验大纲")},
-            {"key": "fix", "label": "把推断的层级写回 md", "type": "check", "default": False,
-             "show_if": ("mode", "校验大纲")},
-            {"key": "note", "label": "笔记目录", "type": "path", "show_if": ("mode", "导出大纲")},
-            {"key": "out", "label": "输出文件", "type": "path", "show_if": ("mode", "导出大纲"),
-             "placeholder": "可空；默认写到工作区"},
-            {"key": "list", "label": "清单文件", "type": "file", "show_if": ("mode", "从清单新建")},
+            {
+                "key": "mode",
+                "label": "操作",
+                "type": "choice",
+                "choices": ["校验大纲", "导出大纲", "从清单新建"],
+                "default": "校验大纲",
+            },
+            {
+                "key": "md",
+                "label": "大纲文件",
+                "type": "file",
+                "show_if": ("mode", "校验大纲"),
+            },
+            {
+                "key": "fix",
+                "label": "把推断的层级写回 md",
+                "type": "check",
+                "default": False,
+                "show_if": ("mode", "校验大纲"),
+            },
+            {
+                "key": "note",
+                "label": "笔记目录",
+                "type": "path",
+                "show_if": ("mode", "导出大纲"),
+            },
+            {
+                "key": "out",
+                "label": "输出文件",
+                "type": "path",
+                "show_if": ("mode", "导出大纲"),
+                "placeholder": "可空；默认写到工作区",
+            },
+            {
+                "key": "list",
+                "label": "清单文件",
+                "type": "file",
+                "show_if": ("mode", "从清单新建"),
+            },
         ],
         "build": _build_outline,
         "result": {
             "kind": "table",
-            "columns": ['位置', '问题'],
+            "columns": ["位置", "问题"],
             "parse": _parse_outline_rows,
             "summary": _outline_summary,
         },
@@ -838,23 +1124,53 @@ SPECS = {
         "title": "Git 基本信息",
         "desc": "检测环境、配置账户与 SSH。SSH 部分会显示公钥，复制到 GitHub 即可。",
         "fields": [
-            {"key": "op", "label": "操作", "type": "choice",
-             "choices": ["检测环境", "配置 Git 账户", "配置 SSH"], "default": "检测环境"},
-            {"key": "name", "label": "用户名", "type": "text",
-             "placeholder": "留空则不改动", "show_if": ("op", "配置 Git 账户")},
-            {"key": "email", "label": "邮箱", "type": "text",
-             "placeholder": "留空则不改动", "show_if": ("op", "配置 Git 账户")},
-            {"key": "gen_key", "label": "没有密钥时生成 ed25519", "type": "check",
-             "default": False, "show_if": ("op", "配置 SSH")},
-            {"key": "write_443", "label": "写 ssh config 的 443 端口", "type": "check",
-             "default": True, "show_if": ("op", "配置 SSH")},
-            {"key": "test", "label": "测试连通性", "type": "check", "default": True,
-             "show_if": ("op", "配置 SSH")},
+            {
+                "key": "op",
+                "label": "操作",
+                "type": "choice",
+                "choices": ["检测环境", "配置 Git 账户", "配置 SSH"],
+                "default": "检测环境",
+            },
+            {
+                "key": "name",
+                "label": "用户名",
+                "type": "text",
+                "placeholder": "留空则不改动",
+                "show_if": ("op", "配置 Git 账户"),
+            },
+            {
+                "key": "email",
+                "label": "邮箱",
+                "type": "text",
+                "placeholder": "留空则不改动",
+                "show_if": ("op", "配置 Git 账户"),
+            },
+            {
+                "key": "gen_key",
+                "label": "没有密钥时生成 ed25519",
+                "type": "check",
+                "default": False,
+                "show_if": ("op", "配置 SSH"),
+            },
+            {
+                "key": "write_443",
+                "label": "写 ssh config 的 443 端口",
+                "type": "check",
+                "default": True,
+                "show_if": ("op", "配置 SSH"),
+            },
+            {
+                "key": "test",
+                "label": "测试连通性",
+                "type": "check",
+                "default": True,
+                "show_if": ("op", "配置 SSH"),
+            },
         ],
         "build": _build_git_setup,
         "result": {
             "kind": "table",
-            "columns": ['项目', '值'],
+            "columns": ["项目", "值"],
             "parse": _parse_env_rows,
             "summary": _env_summary,
         },
@@ -863,17 +1179,32 @@ SPECS = {
         "title": "笔记工作区管理",
         "desc": "查看各仓库状态或设置笔记根目录。提交、推送与本地建仓请在命令行总面板第 2 项中先选择目标。",
         "fields": [
-            {"key": "op", "label": "操作", "type": "choice",
-             "choices": ["显示各仓库状态", "设置笔记根目录"],
-             "default": "显示各仓库状态"},
-            {"key": "root", "label": "笔记根目录", "type": "path",
-             "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes"),
-             "show_if": ("op", "设置笔记根目录")},
+            {
+                "key": "op",
+                "label": "操作",
+                "type": "choice",
+                "choices": ["显示各仓库状态", "设置笔记根目录"],
+                "default": "显示各仓库状态",
+            },
+            {
+                "key": "root",
+                "label": "笔记根目录",
+                "type": "path",
+                "default": str(Path(core.WORKSPACE) / "Learning/LaTeXNotes"),
+                "show_if": ("op", "设置笔记根目录"),
+            },
         ],
         "build": _build_manager,
         "result": {
             "kind": "table",
-            "columns": ["区域 / 文件夹", "分支", "改动", "领先/落后", "上游或诊断", "FETCH_HEAD 记录时间"],
+            "columns": [
+                "区域 / 文件夹",
+                "分支",
+                "改动",
+                "领先/落后",
+                "上游或诊断",
+                "FETCH_HEAD 记录时间",
+            ],
             "parse": _parse_status_rows,
             "summary": _status_summary,
         },
@@ -882,21 +1213,41 @@ SPECS = {
         "title": "单本笔记工具",
         "desc": "对选定的笔记提交推送、切换习题编排模式，或补导引与小结。",
         "fields": [
-            {"key": "note", "label": "笔记", "type": "choice",
-             "choices": _note_choices, "default": ""},
-            {"key": "action", "label": "动作", "type": "choice",
-             "choices": ["提交并推送", "切换习题编排模式", "补导引与小结"],
-             "default": "提交并推送"},
-            {"key": "scope", "label": "补哪些", "type": "choice",
-             "choices": ["both", "intro", "summary"], "default": "both",
-             "show_if": ("action", "补导引与小结")},
-            {"key": "yes", "label": "免确认直接写入", "type": "check", "default": False,
-             "danger": True, "show_if": ("action", "补导引与小结")},
+            {
+                "key": "note",
+                "label": "笔记",
+                "type": "choice",
+                "choices": _note_choices,
+                "default": "",
+            },
+            {
+                "key": "action",
+                "label": "动作",
+                "type": "choice",
+                "choices": ["提交并推送", "切换习题编排模式", "补导引与小结"],
+                "default": "提交并推送",
+            },
+            {
+                "key": "scope",
+                "label": "补哪些",
+                "type": "choice",
+                "choices": ["both", "intro", "summary"],
+                "default": "both",
+                "show_if": ("action", "补导引与小结"),
+            },
+            {
+                "key": "yes",
+                "label": "免确认直接写入",
+                "type": "check",
+                "default": False,
+                "danger": True,
+                "show_if": ("action", "补导引与小结"),
+            },
         ],
         "build": _build_note_tools,
         "result": {
             "kind": "table",
-            "columns": ['动作', '文件'],
+            "columns": ["动作", "文件"],
             "parse": _parse_note_files,
             "summary": _note_summary,
         },
@@ -905,12 +1256,30 @@ SPECS = {
         "title": "清理编译产物",
         "desc": "只列出同目录 .fls 记录的未跟踪产物。移到备份前会逐项列出路径，请核对后确认。",
         "fields": [
-            {"key": "area", "label": "扫描区域", "type": "choice",
-             "choices": ["整个工作区", "Learning/LaTeXNotes", "Learning/LaTeXTemplate", "WorkingTools"],
-             "default": "Learning/LaTeXNotes"},
-            {"key": "with_pdf", "label": "包括构建记录里的 PDF",
-             "type": "check", "default": False},
-            {"key": "write", "label": "移到备份（不勾只列清单）", "type": "check", "default": False},
+            {
+                "key": "area",
+                "label": "扫描区域",
+                "type": "choice",
+                "choices": [
+                    "整个工作区",
+                    "Learning/LaTeXNotes",
+                    "Learning/LaTeXTemplate",
+                    "WorkingTools",
+                ],
+                "default": "Learning/LaTeXNotes",
+            },
+            {
+                "key": "with_pdf",
+                "label": "包括构建记录里的 PDF",
+                "type": "check",
+                "default": False,
+            },
+            {
+                "key": "write",
+                "label": "移到备份（不勾只列清单）",
+                "type": "check",
+                "default": False,
+            },
         ],
         "build": _build_clean_aux,
         "result": {
@@ -924,9 +1293,18 @@ SPECS = {
         "title": "仓库体检",
         "desc": "检查规范副本、误跟踪的编译产物、是否有未提交改动。",
         "fields": [
-            {"key": "area", "label": "检查区域", "type": "choice",
-             "choices": ["整个工作区", "Learning/LaTeXNotes", "Learning/LaTeXTemplate", "WorkingTools"],
-             "default": "整个工作区"},
+            {
+                "key": "area",
+                "label": "检查区域",
+                "type": "choice",
+                "choices": [
+                    "整个工作区",
+                    "Learning/LaTeXNotes",
+                    "Learning/LaTeXTemplate",
+                    "WorkingTools",
+                ],
+                "default": "整个工作区",
+            },
         ],
         "build": _build_repo_check,
         "result": {
@@ -940,7 +1318,12 @@ SPECS = {
         "title": "本机信息扫描",
         "desc": "扫仓库里是否混入本机路径、用户名或密钥。提交前的最后一道关。",
         "fields": [
-            {"key": "tracked", "label": "只扫已跟踪文件（快）", "type": "check", "default": True},
+            {
+                "key": "tracked",
+                "label": "只扫已跟踪文件（快）",
+                "type": "check",
+                "default": True,
+            },
         ],
         "build": _build_check_sensitive,
     },
@@ -951,7 +1334,7 @@ SPECS = {
         "build": _build_sync_paths,
         "result": {
             "kind": "table",
-            "columns": ['状态', '位置', '键', '值'],
+            "columns": ["状态", "位置", "键", "值"],
             "parse": _parse_sync_rows,
             "summary": _sync_summary,
         },
@@ -960,18 +1343,37 @@ SPECS = {
         "title": "提交本工具集",
         "desc": "默认预演。检查实际提交范围后，取消预演并显式确认提交与推送。",
         "fields": [
-            {"key": "msg", "label": "提交说明", "type": "text",
-             "placeholder": "可空；留空用默认消息"},
-            {"key": "path", "label": "提交范围", "type": "text",
-             "placeholder": "单个相对路径；留空使用整个仓库"},
-            {"key": "dry", "label": "预演（不真的提交）", "type": "check", "default": True},
-            {"key": "yes", "label": "确认提交并推送", "type": "check", "default": False,
-             "danger": True, "show_if": ("dry", False)},
+            {
+                "key": "msg",
+                "label": "提交说明",
+                "type": "text",
+                "placeholder": "可空；留空用默认消息",
+            },
+            {
+                "key": "path",
+                "label": "提交范围",
+                "type": "text",
+                "placeholder": "单个相对路径；留空使用整个仓库",
+            },
+            {
+                "key": "dry",
+                "label": "预演（不真的提交）",
+                "type": "check",
+                "default": True,
+            },
+            {
+                "key": "yes",
+                "label": "确认提交并推送",
+                "type": "check",
+                "default": False,
+                "danger": True,
+                "show_if": ("dry", False),
+            },
         ],
         "build": _build_commit,
         "result": {
             "kind": "table",
-            "columns": ['状态', '文件'],
+            "columns": ["状态", "文件"],
             "parse": _parse_commit_rows,
             "summary": _commit_summary,
         },
@@ -980,13 +1382,18 @@ SPECS = {
         "title": "项目规范副本一致性",
         "desc": "比对「项目规范.md」与各副本是否逐字节一致，方向恒为 原件 → 副本。",
         "fields": [
-            {"key": "mode", "label": "模式", "type": "choice",
-             "choices": ["只检查", "直接同步", "防呆同步"], "default": "只检查"},
+            {
+                "key": "mode",
+                "label": "模式",
+                "type": "choice",
+                "choices": ["只检查", "直接同步", "防呆同步"],
+                "default": "只检查",
+            },
         ],
         "build": _build_spec_sync,
         "result": {
             "kind": "table",
-            "columns": ['状态', '原件', '副本'],
+            "columns": ["状态", "原件", "副本"],
             "parse": _parse_spec_rows,
             "summary": _spec_summary,
         },
@@ -995,16 +1402,39 @@ SPECS = {
         "title": "PDF 转正",
         "desc": "把横躺的课件 PDF 转正为 16:9，不重编码。默认预演。",
         "fields": [
-            {"key": "input", "label": "PDF 文件或目录", "type": "path", "required": True,
-             "default": str(core.WORKSPACE / "School/Exam"),
-             "placeholder": "例如 D:/某处/课件.pdf"},
+            {
+                "key": "input",
+                "label": "PDF 文件或目录",
+                "type": "path",
+                "required": True,
+                "default": str(core.WORKSPACE / "School/Exam"),
+                "placeholder": "例如 D:/某处/课件.pdf",
+            },
             {"key": "recursive", "label": "含子目录", "type": "check", "default": True},
-            {"key": "outdir", "label": "另存目录", "type": "path",
-             "placeholder": "写入时指定另存目录或勾选就地覆盖"},
-            {"key": "in_place", "label": "就地覆盖（先备份原件）", "type": "check", "default": False},
-            {"key": "ccw", "label": "逆时针转正（转出来是倒立时用）", "type": "check",
-             "default": False},
-            {"key": "dry", "label": "预演（不真的转）", "type": "check", "default": True},
+            {
+                "key": "outdir",
+                "label": "另存目录",
+                "type": "path",
+                "placeholder": "写入时指定另存目录或勾选就地覆盖",
+            },
+            {
+                "key": "in_place",
+                "label": "就地覆盖（先备份原件）",
+                "type": "check",
+                "default": False,
+            },
+            {
+                "key": "ccw",
+                "label": "逆时针转正（转出来是倒立时用）",
+                "type": "check",
+                "default": False,
+            },
+            {
+                "key": "dry",
+                "label": "预演（不真的转）",
+                "type": "check",
+                "default": True,
+            },
         ],
         "build": _build_pdf_upright,
         "result": {
@@ -1018,15 +1448,31 @@ SPECS = {
         "title": "笔记目录监测",
         "desc": "查看选定笔记仓库的本地变更。同步和历史维护需分别手动执行。",
         "fields": [
-            {"key": "dir", "label": "监测仓库", "type": "choice",
-             "choices": _watch_repo_choices, "default": "", "required": True},
-            {"key": "interval", "label": "检测间隔（秒）", "type": "int", "default": 300},
-            {"key": "once", "label": "只跑一轮就退出", "type": "check", "default": True},
+            {
+                "key": "dir",
+                "label": "监测仓库",
+                "type": "choice",
+                "choices": _watch_repo_choices,
+                "default": "",
+                "required": True,
+            },
+            {
+                "key": "interval",
+                "label": "检测间隔（秒）",
+                "type": "int",
+                "default": 300,
+            },
+            {
+                "key": "once",
+                "label": "只跑一轮就退出",
+                "type": "check",
+                "default": True,
+            },
         ],
         "build": _build_watch_notes,
         "result": {
             "kind": "table",
-            "columns": ['时间', '级别', '消息'],
+            "columns": ["时间", "级别", "消息"],
             "parse": _parse_watch_rows,
             "summary": _watch_summary,
         },
@@ -1053,8 +1499,18 @@ SPECS = {
         "title": "素材核对",
         "desc": "检查登记、目录和审核依据的新鲜度，也可核对原书页眉。",
         "fields": [
-            {"key": "book", "label": "笔记名", "type": "text", "placeholder": "留空检查所有登记笔记"},
-            {"key": "heads", "label": "检查原书页眉（需要 PDF）", "type": "check", "default": False},
+            {
+                "key": "book",
+                "label": "笔记名",
+                "type": "text",
+                "placeholder": "留空检查所有登记笔记",
+            },
+            {
+                "key": "heads",
+                "label": "检查原书页眉（需要 PDF）",
+                "type": "check",
+                "default": False,
+            },
         ],
         "build": _build_materials,
     },
@@ -1062,7 +1518,12 @@ SPECS = {
         "title": "术语体检",
         "desc": "运行术语表体检。节映射和候选回流可从命令行总面板第 21 项打开。",
         "fields": [
-            {"key": "book", "label": "笔记名", "type": "text", "placeholder": "留空检查所有登记笔记"},
+            {
+                "key": "book",
+                "label": "笔记名",
+                "type": "text",
+                "placeholder": "留空检查所有登记笔记",
+            },
         ],
         "build": _build_terms,
     },
@@ -1073,7 +1534,7 @@ def has_form(tool_id):
     return tool_id in SPECS
 
 
-# ---------------------------------------------------------------- 控件
+# 控件
 
 
 def _hide_console(proc):
@@ -1082,10 +1543,13 @@ def _hide_console(proc):
     面板是 GUI 程序（windowed exe），它启动的 python.exe 是控制台程序。
     Windows 看到父进程没有控制台，就会给子进程新分配一个并弹出来。
 
-    **PySide6 没有暴露 `setCreateProcessArgumentsModifier`**，所以 Qt 层的
-    定制走不通。但 Qt 自己的 QProcess 在 Windows 上默认就用 `CREATE_NO_WINDOW`
+    **PySide6 没有暴露 `setCreateProcessArgumentsModifier`**，所以 Qt
+    层的
+    定制走不通。但 Qt 自己的 QProcess 在 Windows 上默认就用
+    `CREATE_NO_WINDOW`
     起子进程（管道模式尤其如此），所以这里实际上无需干预 —— 保留这个函数
-    是为了将来 PySide6 补上这个 API 时能直接生效，也为了把「不弹窗」这件事
+    是为了将来 PySide6 补上这个 API 时能直接生效，也为了把「不弹窗」
+    这件事
     写在明处，别让下一个人以为没人管。
 
     真正会弹窗的是**工具内部**再开的孙进程（git / cmd / python），
@@ -1112,7 +1576,8 @@ class FormPanel(QtWidgets.QWidget):
 
     status_changed = QtCore.Signal(str)
 
-    #: 列宽上下限（设计像素，经 _px 换算）。下限保证「时间 / 级别」这类短列头
+    #: 列宽上下限（设计像素，经 _px 换算）。下限保证「时间 / 级别」
+    #: 这类短列头
     #: 也放得下两三个汉字，上限只防极端长文本把别的列挤没。
     MIN_COL_WIDTH = 110
     MAX_COL_WIDTH = 560
@@ -1130,7 +1595,8 @@ class FormPanel(QtWidgets.QWidget):
         self._buffer = ""
         # 列宽：_saved_widths 是「用户手定的宽度」，None 表示还没定过、
         # 按内容算。_applying_widths 区分「程序设宽」与「用户拖动」——
-        # 不区分的话程序每次设宽都会触发 sectionResized，把默认值当用户的
+        # 不区分的话程序每次设宽都会触发 sectionResized，
+        # 把默认值当用户的
         # 选择落盘，之后就再也回不到按内容算的默认值了。
         self._saved_widths = None
         self._applying_widths = False
@@ -1146,7 +1612,8 @@ class FormPanel(QtWidgets.QWidget):
         self._width_timer.setSingleShot(True)
         self._width_timer.setInterval(400)
         self._width_timer.timeout.connect(self._save_column_widths)
-        # 末列补足要在「滚动条状态定下来之后」再量一次：竖向滚动条一出现，
+        # 末列补足要在「滚动条状态定下来之后」再量一次：
+        # 竖向滚动条一出现，
         # 视口就窄了 10px，而它出现与否取决于行数 —— 同一拍里量不准。
         self._fit_timer = QtCore.QTimer(self)
         self._fit_timer.setSingleShot(True)
@@ -1216,7 +1683,7 @@ class FormPanel(QtWidgets.QWidget):
 
         self._sync_visibility()
 
-    # ---------- 结果区 ----------
+    # 结果区
 
     def _build_result_box(self):
         """结果区是一张卡片：标题 + 摘要 + 复制按钮 + 表格或文本。
@@ -1267,7 +1734,8 @@ class FormPanel(QtWidgets.QWidget):
             self.table.setAlternatingRowColors(True)
             header = self.table.horizontalHeader()
             # Interactive：用户可以拖动列边界自由调列宽。
-            # ResizeToContents 会锁死列宽（拖不动），Stretch 同样不能手动调。
+            # ResizeToContents 会锁死列宽（拖不动），Stretch
+            # 同样不能手动调。
             header.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
             header.setMinimumSectionSize(_px(56))
             header.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -1290,25 +1758,33 @@ class FormPanel(QtWidgets.QWidget):
         if self.table is not None:
             rows = self.result.get("parse", lambda _t: [])(cleaned)
             self.table.setRowCount(len(rows))
-            for r, row in enumerate(rows):
-                for c, val in enumerate(row):
-                    if c < self.table.columnCount():
+            for index, row in enumerate(rows):
+                for item, val in enumerate(row):
+                    if item < self.table.columnCount():
                         self.table.setItem(
-                            r, c, QtWidgets.QTableWidgetItem(str(val)))
-            # 没记住用户手定的宽度时，第一次拿到数据按内容定宽。之后的流式
+                            index, item, QtWidgets.QTableWidgetItem(str(val))
+                        )
+            # 没记住用户手定的宽度时，第一次拿到数据按内容定宽。
+            # 之后的流式
             # 追加不再重算 —— 每 200ms 跟着内容跳动，比窄更难受。
             if self._saved_widths is None and not self._widths_from_data:
                 self._apply_column_widths()
                 self._widths_from_data = True
-            # 行数变了，竖向滚动条可能刚出现/刚消失，视口宽度要重新对一次
+            # 行数变了，竖向滚动条可能刚出现/刚消失，
+            # 视口宽度要重新对一次
             self._fit_retries = 0
             self._fit_timer.start()
             summary = self.result.get("summary")
             if rows:
                 self.result_summary.setText(summary(rows) if summary else "")
                 if self.tool_id in ("8", "15"):
-                    details = [line.strip() for line in cleaned.splitlines()
-                               if line.strip().startswith(("产物备份：", "原件备份：", "完成：", "完成 ", "✗"))]
+                    details = [
+                        line.strip()
+                        for line in cleaned.splitlines()
+                        if line.strip().startswith(
+                            ("产物备份：", "原件备份：", "完成：", "完成 ", "×")
+                        )
+                    ]
                     if details:
                         self.result_summary.setText("\n".join(details[:5]))
             else:
@@ -1317,7 +1793,7 @@ class FormPanel(QtWidgets.QWidget):
         else:
             self.out.setPlainText(cleaned)
             lines = cleaned.splitlines()
-            self.result_summary.setText("{} 行".format(len(lines)) if lines else "无输出")
+            self.result_summary.setText(f"{len(lines)} 行" if lines else "无输出")
 
     def clear_result(self):
         """清掉结果区。正在跑的任务不受影响，后续输出接着显示。"""
@@ -1330,18 +1806,19 @@ class FormPanel(QtWidgets.QWidget):
         running = self.proc is not None
         self.result_summary.setText("已清空，新输出继续显示" if running else "已清空")
 
-    # ---------- 列宽 ----------
+    # 列宽
 
     def _load_column_widths(self):
         """读回上次记住的列宽（用户手拖过的那些）。"""
         try:
             import panel_config as _cfg
+
             data = _cfg.load()
             if not data.get("remember_columns", True):
                 return None
             widths = (data.get("column_widths") or {}).get(self.tool_id)
             if isinstance(widths, list) and len(widths) == self.table.columnCount():
-                return [int(w) for w in widths]
+                return [int(width) for width in widths]
         except Exception:  # noqa: BLE001 —— 读配置失败不该影响显示
             pass
         return None
@@ -1349,7 +1826,8 @@ class FormPanel(QtWidgets.QWidget):
     def _apply_column_widths(self):
         """定列宽：有记忆就照记忆，没有就按内容算，最后把余量补给末列。
 
-        全部列保持 Interactive，用户随时能拖。所谓「默认太窄」的根因有两个：
+        全部列保持 Interactive，用户随时能拖。所谓「默认太窄」
+        的根因有两个：
         一是老版本下限写死 72px，中文列头都放不下；二是程序设宽时也走了
         sectionResized，把默认值当用户选择存了下来，之后永远 72。
         """
@@ -1364,28 +1842,31 @@ class FormPanel(QtWidgets.QWidget):
         self._applying_widths = True
         try:
             if saved and len(saved) == count:
-                for c, width in enumerate(saved):
+                for index, width in enumerate(saved):
                     header.resizeSection(
-                        c, max(_px(self.MIN_COL_WIDTH), int(width)))
+                        index, max(_px(self.MIN_COL_WIDTH), int(width))
+                    )
                 return
             metrics = self.table.fontMetrics()
-            for c in range(count):
-                header.resizeSection(c, self._natural_width(c, metrics))
+            for index in range(count):
+                header.resizeSection(index, self._natural_width(index, metrics))
         finally:
             self._applying_widths = False
         self._fit_last_column()
 
     def _natural_width(self, column, metrics):
         """一列按表头与内容算出的宽度。只看前 200 行 —— 表格几万行时
-        全量扫描会把界面卡住，而这个宽度只是初值，用户随时能拖。"""
+        全量扫描会把界面卡住，而这个宽度只是初值，用户随时能拖。
+        """
         head = self.table.horizontalHeaderItem(column)
         widest = metrics.horizontalAdvance(head.text()) if head is not None else 0
-        for r in range(min(self.table.rowCount(), 200)):
-            item = self.table.item(r, column)
+        for index in range(min(self.table.rowCount(), 200)):
+            item = self.table.item(index, column)
             if item is not None:
                 widest = max(widest, metrics.horizontalAdvance(item.text()))
-        return max(_px(self.MIN_COL_WIDTH),
-                   min(_px(self.MAX_COL_WIDTH), widest + _px(30)))
+        return max(
+            _px(self.MIN_COL_WIDTH), min(_px(self.MAX_COL_WIDTH), widest + _px(30))
+        )
 
     def _fit_last_column(self):
         """把最后一列调到「正好填满剩余宽度」，多则收、少则补。
@@ -1393,7 +1874,8 @@ class FormPanel(QtWidgets.QWidget):
         只对「没记住列宽」的表格生效：用户一拖动，宽度就归用户管，
         再自动补足等于把人家拖的又改回去。
 
-        收的动作是必需的：按内容算出来的宽度加起来常比视口还宽，那时表格会
+        收的动作是必需的：按内容算出来的宽度加起来常比视口还宽，
+        那时表格会
         冒出横向滚动条，最后一列的文字被切在边框外 —— 比窄更难看。
         """
         if self.table is None or self._saved_widths:
@@ -1406,7 +1888,7 @@ class FormPanel(QtWidgets.QWidget):
         avail = self.table.viewport().width()
         if avail <= 0:
             return
-        used = sum(header.sectionSize(c) for c in range(count))
+        used = sum(header.sectionSize(index) for index in range(count))
         extra = avail - used
         if extra == 0:
             self._fit_retries = 0
@@ -1436,7 +1918,7 @@ class FormPanel(QtWidgets.QWidget):
             return
         header = self.table.horizontalHeader()
         # 拖动之后「补足末列」必须让位，否则一 resize 又被改回去
-        self._saved_widths = [header.sectionSize(c) for c in range(count)]
+        self._saved_widths = [header.sectionSize(item) for item in range(count)]
         self._widths_from_data = True
         self._width_timer.start()
 
@@ -1445,11 +1927,14 @@ class FormPanel(QtWidgets.QWidget):
             return
         try:
             import panel_config as _cfg
+
             data = _cfg.load()
             if not data.get("remember_columns", True):
                 return
             store = data.setdefault("column_widths", {})
-            store[self.tool_id] = [int(w) for w in self._saved_widths]
+            store[self.tool_id] = [
+                int(_saved_width) for _saved_width in self._saved_widths
+            ]
             if not _cfg.update(column_widths=store):
                 self.hint.setText("列宽保存失败，重启后可能恢复原值")
         except (TypeError, ValueError, OSError):
@@ -1461,6 +1946,7 @@ class FormPanel(QtWidgets.QWidget):
         self._widths_from_data = False
         try:
             import panel_config as _cfg
+
             data = _cfg.load()
             store = data.get("column_widths") or {}
             if self.tool_id in store:
@@ -1486,21 +1972,27 @@ class FormPanel(QtWidgets.QWidget):
         if getattr(self, "table", None) is not None:
             self._fit_last_column()
 
-
     def _copy_result(self):
         if self.table is not None:
             rows = []
-            for r in range(self.table.rowCount()):
-                rows.append("\t".join(
-                    self.table.item(r, c).text() if self.table.item(r, c) else ""
-                    for c in range(self.table.columnCount())))
+            for index in range(self.table.rowCount()):
+                rows.append(
+                    "\t".join(
+                        (
+                            self.table.item(index, index).text()
+                            if self.table.item(index, index)
+                            else ""
+                        )
+                        for index in range(self.table.columnCount())
+                    )
+                )
             text = "\n".join(rows)
         else:
             text = self.out.toPlainText() if self.out is not None else ""
         QtWidgets.QApplication.clipboard().setText(text)
         self.result_summary.setText("已复制到剪贴板")
 
-    # ---------- 控件 ----------
+    # 控件
 
     def _make_widget(self, field):
         kind = field["type"]
@@ -1515,11 +2007,13 @@ class FormPanel(QtWidgets.QWidget):
             if callable(choices):
                 choices = choices()
             combo = QtWidgets.QComboBox()
-            combo.addItems([str(c) for c in choices])
+            combo.addItems([str(choice) for choice in choices])
             default = field.get("default")
             if default is None and choices:
                 default = str(choices[0])
-            if default is not None and str(default) in [str(c) for c in choices]:
+            if default is not None and str(default) in [
+                str(choice) for choice in choices
+            ]:
                 combo.setCurrentText(str(default))
             combo.currentTextChanged.connect(self._sync_visibility)
             return combo
@@ -1535,7 +2029,9 @@ class FormPanel(QtWidgets.QWidget):
             btn = QtWidgets.QPushButton("浏览…")
             btn.setObjectName("Secondary")
             btn.setCursor(QtCore.Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _c=False, e=edit, f=field: self._browse(e, f))
+            btn.clicked.connect(
+                lambda _c=False, error=edit, path=field: self._browse(error, path)
+            )
             box.addWidget(btn)
             holder.edit = edit
             return holder
@@ -1549,15 +2045,16 @@ class FormPanel(QtWidgets.QWidget):
     def _browse(self, edit, field):
         if field["type"] == "file":
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self, "选择文件", str(core.WORKSPACE),
-                "Markdown (*.md);;所有文件 (*)")
+                self, "选择文件", str(core.WORKSPACE), "Markdown (*.md);;所有文件 (*)"
+            )
         else:
             path = QtWidgets.QFileDialog.getExistingDirectory(
-                self, "选择目录", str(core.WORKSPACE))
+                self, "选择目录", str(core.WORKSPACE)
+            )
         if path:
             edit.setText(path)
 
-    # ---------- 取值 ----------
+    # 取值
 
     def _read(self, field):
         widget = self.widgets[field["key"]]
@@ -1575,11 +2072,11 @@ class FormPanel(QtWidgets.QWidget):
         """show_if 条件是否满足。want 可以是列表（任一匹配即可）。"""
         key, want = cond
         if isinstance(want, (list, tuple)):
-            return str(raw.get(key)) in [str(w) for w in want]
+            return str(raw.get(key)) in [str(item) for item in want]
         return str(raw.get(key)) == str(want)
 
     def values(self):
-        raw = {f["key"]: self._read(f) for f in self.spec["fields"]}
+        raw = {item["key"]: self._read(item) for item in self.spec["fields"]}
         out = dict(raw)
         for field in self.spec["fields"]:
             cond = field.get("show_if")
@@ -1588,13 +2085,13 @@ class FormPanel(QtWidgets.QWidget):
         return out
 
     def _sync_visibility(self):
-        raw = {f["key"]: self._read(f) for f in self.spec["fields"]}
+        raw = {item["key"]: self._read(item) for item in self.spec["fields"]}
         for field in self.spec["fields"]:
             cond = field.get("show_if")
             visible = True if not cond else self._match(cond, raw)
             self.rows[field["key"]].setVisible(visible)
 
-    # ---------- 执行 ----------
+    # 执行
 
     def start(self):
         if self.proc is not None:
@@ -1605,7 +2102,7 @@ class FormPanel(QtWidgets.QWidget):
             return
         for field in self.spec["fields"]:
             if field.get("required") and not values[field["key"]]:
-                self.hint.setText("请填写：{}".format(field["label"]))
+                self.hint.setText(f"请填写：{field['label']}")
                 return
 
         # 破坏性操作二次确认：勾了「真正写入」这类字段才问
@@ -1615,7 +2112,7 @@ class FormPanel(QtWidgets.QWidget):
 
         script = core.SCRIPTS_DIR / self.spec.get("script", self.tool["script"])
         if not script.is_file():
-            self.hint.setText("找不到脚本：{}".format(self.tool["script"]))
+            self.hint.setText(f"找不到脚本：{self.tool['script']}")
             return
 
         try:
@@ -1687,16 +2184,42 @@ class FormPanel(QtWidgets.QWidget):
                 data = json.loads(line.split(b" ", 1)[1])
                 files = data["files"]
                 repo = data.get("repo", "")
-                if (data["action"] != self._approval or not isinstance(files, list) or not files
-                        or not all(isinstance(p, str) and p and "\n" not in p and "\r" not in p for p in files)
-                        or (self._approval == "publish" and not re.fullmatch(r"[\w.-]+/[\w.-]+", repo))
-                        or (self._approval != "publish" and (repo or not all(Path(p).is_absolute() for p in files)))):
+                if (
+                    data["action"] != self._approval
+                    or not isinstance(files, list)
+                    or not files
+                    or not all(
+                        isinstance(file, str)
+                        and file
+                        and "\n" not in file
+                        and "\r" not in file
+                        for file in files
+                    )
+                    or (
+                        self._approval == "publish"
+                        and not re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
+                    )
+                    or (
+                        self._approval != "publish"
+                        and (
+                            repo or not all(Path(file).is_absolute() for file in files)
+                        )
+                    )
+                ):
                     raise ValueError
                 if self._approval in ("convert", "replace"):
                     destinations = data["destinations"]
-                    if (not isinstance(destinations, list) or len(destinations) != len(files)
-                            or not all(isinstance(p, str) and Path(p).is_absolute() and "\n" not in p
-                                       and "\r" not in p for p in destinations)):
+                    if (
+                        not isinstance(destinations, list)
+                        or len(destinations) != len(files)
+                        or not all(
+                            isinstance(destination, str)
+                            and Path(destination).is_absolute()
+                            and "\n" not in destination
+                            and "\r" not in destination
+                            for destination in destinations
+                        )
+                    ):
                         raise ValueError
                     files = [f"{src} → {dst}" for src, dst in zip(files, destinations)]
                 if not self._stopping:
@@ -1710,12 +2233,20 @@ class FormPanel(QtWidgets.QWidget):
 
     def _ask_approval(self, files, repo):
         dialog = QtWidgets.QDialog(self)
-        operation = "公开发布" if repo else {"convert": "另存 PDF", "replace": "就地覆盖 PDF"}.get(
-            self._approval, "移到备份")
+        operation = (
+            "公开发布"
+            if repo
+            else {"convert": "另存 PDF", "replace": "就地覆盖 PDF"}.get(
+                self._approval, "移到备份"
+            )
+        )
         dialog.setWindowTitle("确认" + operation)
         layout = QtWidgets.QVBoxLayout(dialog)
-        prompt = (f"本地仓库已建好。要公开以下 {len(files)} 个文件，请输入 {repo}"
-                  if repo else f"将以下 {len(files)} 个文件移至 .workbuddy/backup/clean-aux/")
+        prompt = (
+            f"本地仓库已建好。要公开以下 {len(files)} 个文件，请输入 {repo}"
+            if repo
+            else f"将以下 {len(files)} 个文件移至 .workbuddy/backup/clean-aux/"
+        )
         if self._approval in ("convert", "replace"):
             prompt = f"{operation}，请核对以下 {len(files)} 组源文件与目标路径"
         layout.addWidget(QtWidgets.QLabel(prompt))
@@ -1749,24 +2280,28 @@ class FormPanel(QtWidgets.QWidget):
         危险字段都是「真正写入」「覆盖」「删除」这类，误点代价高。
         设置里可以关掉这个确认。
         """
-        danger_fields = [f for f in self.spec["fields"] if f.get("danger")]
+        danger_fields = [field for field in self.spec["fields"] if field.get("danger")]
         if not danger_fields:
             return True
-        triggered = [f for f in danger_fields
-                     if values.get(f["key"]) not in (None, "", False, 0)]
+        triggered = [
+            danger_field
+            for danger_field in danger_fields
+            if values.get(danger_field["key"]) not in (None, "", False, 0)
+        ]
         if not triggered:
             return True
         try:
             import panel_config as _cfg
+
             if not _cfg.load().get("confirm_danger", True):
                 return True
         except Exception:  # noqa: BLE001 —— 读配置失败就当要确认
             pass
-        labels = "、".join(f["label"] for f in triggered)
+        labels = "、".join(item["label"] for item in triggered)
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
         box.setWindowTitle("确认操作")
-        box.setText("即将执行：{}".format(labels))
+        box.setText(f"即将执行：{labels}")
         box.setInformativeText("这一操作会真正修改文件或提交到仓库。")
         yes = box.addButton("执行", QtWidgets.QMessageBox.AcceptRole)
         box.addButton("取消", QtWidgets.QMessageBox.RejectRole)
@@ -1794,7 +2329,9 @@ class FormPanel(QtWidgets.QWidget):
         self._buffer = combined
 
     def _flush_result(self):
-        """把缓冲里的输出现成化（节流定时器到期，或任务结束时立即调）。"""
+        """把缓冲里的输出现成化（节流定时器到
+        期，或任务结束时立即调）。
+        """
         if self._pending_show.isActive():
             self._pending_show.stop()
         prefix = "[已省略较早日志]\n" if getattr(self, "_truncated", False) else ""
@@ -1818,7 +2355,7 @@ class FormPanel(QtWidgets.QWidget):
         elif self._approval == "publish" and code == 2 and self._answered:
             message = "已建本地仓库，已取消公开发布"
         elif code:
-            message = "执行失败（退出码 {}）".format(code)
+            message = f"执行失败（退出码 {code}）"
         else:
             message = "已完成"
         self.hint.setText(message)
@@ -1830,7 +2367,7 @@ class FormPanel(QtWidgets.QWidget):
             # 已启动的进程由 finished 统一记录异常退出或用户中止。
             return
         if self.proc is not None:
-            self.hint.setText("启动失败：{}".format(self.proc.errorString()))
+            self.hint.setText(f"启动失败：{self.proc.errorString()}")
         self.status_changed.emit("启动失败")
         self._flush_result()
         self._cleanup()
@@ -1848,7 +2385,7 @@ class FormPanel(QtWidgets.QWidget):
             self.hint.setText("正在中止…")
             self.proc.kill()
 
-    # ---------- 缩放 ----------
+    # 缩放
 
     def resize_parts(self):
         """界面倍率变了：重设写死的尺寸并按新字号重算列宽。

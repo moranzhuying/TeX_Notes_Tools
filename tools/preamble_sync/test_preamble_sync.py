@@ -1,11 +1,11 @@
-"""Exercise synchronization on isolated copies of the fixed directory layout."""
+"""在固定目录布局的隔离副本上演练同步。"""
 
-from contextlib import redirect_stdout
-from io import StringIO
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 import preamble_sync as sync
@@ -38,11 +38,15 @@ class PreambleSyncTests(unittest.TestCase):
         return sync.make_plan(self.root, self.manifest)[0]
 
     def test_workspace_selection(self):
-        with patch.object(sync.app_paths, "workspace", return_value=self.root) as configured:
+        with patch.object(
+            sync.app_paths, "workspace", return_value=self.root
+        ) as configured:
             self.assertEqual(self.call(sync.main, ["check"]), 0)
             configured.assert_called_once_with()
         with patch.object(sync.app_paths, "workspace", side_effect=AssertionError):
-            self.assertEqual(self.call(sync.main, ["--root", str(self.root), "check"]), 0)
+            self.assertEqual(
+                self.call(sync.main, ["--root", str(self.root), "check"]), 0
+            )
 
     def apply(self, plan):
         token = sync.digest(sync.json_bytes(plan))
@@ -57,20 +61,28 @@ class PreambleSyncTests(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(len(plan["edits"]), 22)
         self.assertFalse(self.archives())
-        self.assertEqual((self.root / sync.TARGETS[0] / "layout/colors.tex").read_bytes(),
-                         b"% initial colors\n")
+        self.assertEqual(
+            (self.root / sync.TARGETS[0] / "layout/colors.tex").read_bytes(),
+            b"% initial colors\n",
+        )
         self.apply(plan)
         self.assertFalse(self.plan()["edits"])
-        archive, = self.archives()
+        (archive,) = self.archives()
         self.assertEqual(json.loads((archive / "plan.json").read_bytes()), plan)
         self.assertEqual(len((archive / "applied.jsonl").read_bytes().splitlines()), 22)
         self.assertTrue((archive / "complete").is_file())
         for target in sync.TARGETS:
-            self.assertEqual((archive / "before" / target / "layout/colors.tex").read_bytes(),
-                             b"% initial colors\n")
-            self.assertFalse((archive / "before" / target / "layout/spacing/math.tex").exists())
-        self.assertEqual((self.root / self.fork / "layout/colors.tex").read_bytes(),
-                         b"% initial colors\n")
+            self.assertEqual(
+                (archive / "before" / target / "layout/colors.tex").read_bytes(),
+                b"% initial colors\n",
+            )
+            self.assertFalse(
+                (archive / "before" / target / "layout/spacing/math.tex").exists()
+            )
+        self.assertEqual(
+            (self.root / self.fork / "layout/colors.tex").read_bytes(),
+            b"% initial colors\n",
+        )
         self.assertFalse((self.root / self.fork / "layout/spacing/math.tex").exists())
 
     def test_drift_blocks_entire_batch(self):
@@ -79,8 +91,10 @@ class PreambleSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(sync.Conflict, "超出基线"):
             self.plan()
         self.assertFalse(self.archives())
-        self.assertEqual((self.root / sync.TARGETS[1] / "layout/colors.tex").read_bytes(),
-                         b"% initial colors\n")
+        self.assertEqual(
+            (self.root / sync.TARGETS[1] / "layout/colors.tex").read_bytes(),
+            b"% initial colors\n",
+        )
 
     def test_extra_file_blocks_and_is_preserved(self):
         custom = sync.TARGETS[2] / "layout/local.tex"
@@ -110,8 +124,10 @@ class PreambleSyncTests(unittest.TestCase):
         with patch.object(sync, "replace_file", side_effect=fail_on_second):
             with self.assertRaisesRegex(OSError, "sharing violation"):
                 self.apply(plan)
-        interrupted, = self.archives()
-        self.assertEqual(len((interrupted / "applied.jsonl").read_bytes().splitlines()), 1)
+        (interrupted,) = self.archives()
+        self.assertEqual(
+            len((interrupted / "applied.jsonl").read_bytes().splitlines()), 1
+        )
         self.assertFalse((interrupted / "complete").exists())
         self.assertEqual(len(list((interrupted / "before").rglob("colors.tex"))), 11)
         self.assertEqual(len(self.plan()["edits"]), 10)
@@ -119,7 +135,9 @@ class PreambleSyncTests(unittest.TestCase):
         self.assertFalse(self.plan()["edits"])
 
     def test_source_removal_rejected(self):
-        (self.root / sync.SOURCE / "layout/colors.tex").rename(self.root / "saved-colors.tex")
+        (self.root / sync.SOURCE / "layout/colors.tex").rename(
+            self.root / "saved-colors.tex"
+        )
         with self.assertRaisesRegex(sync.Conflict, "删除或移动"):
             self.plan()
         self.assertTrue((self.root / sync.TARGETS[0] / "layout/colors.tex").is_file())

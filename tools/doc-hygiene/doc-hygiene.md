@@ -1,60 +1,43 @@
 # 文档卫生（doc_hygiene）
 
-对象是 `checkpoint-*.md`、`AGENTS.md`、`项目规范.md`、`MEMORY.md`、各仓库 README 与
-CHANGELOG。它管两件事：把失效引用修到能解析，把不合规的符号与赘语清掉；至于结论要不要删、
-句子怎么合，它只列清单，不动手。
+`doc_hygiene` 面向 `checkpoint-*.md`、`AGENTS.md`、`项目规范.md`、`MEMORY.md`、各仓库 `README.md` 与 `CHANGELOG.md`，完成两件事：修复可解析的失效引用，清理不合规的符号与赘语。结论是否保留、句子如何合并只列清单交人工处理。
 
-与 `doc_audit` 的分工：那个只读、报数、判通过；这个可以就地改，改前改后都校验结构。
+与 `doc_audit` 分工：`doc_audit` 只读报数并判断通过；`doc_hygiene` 可以就地改写，改前改后都校验结构。
 
 ## 用法
 
-```
+```text
 python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py                  # 只检查
 python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --fix            # 检查并修复
 python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --watch --fix    # 常驻，改动即处理
 python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --menu           # 交互菜单
 python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --self-test      # 自检
+python -X utf8 WorkingTools/tools/doc-hygiene/doc_hygiene.py --prune-checkpoints
 ```
 
-面板选项 19 进入菜单，三档：只检查、检查并修复、常驻监听。常驻模式每 `--interval` 秒
-（默认 2 秒）比对一次目标文件的 mtime 与大小，命中改动就只处理改动的那几份；空闲每
-`--full-every` 秒（默认 600 秒）全量重扫一次，日志追加到 `.workbuddy/logs/doc_hygiene.log`。
+面板选项 19 进入菜单，提供只检查、检查并修复、常驻监听三档。常驻模式每 `--interval` 秒（默认 2 秒）比较目标文件的修改时间与大小，有变化时只处理改动文件；空闲时每 `--full-every` 秒（默认 600 秒）全量重扫，日志追加到 `.workbuddy/logs/doc_hygiene.log`。
 
-`--with-daily` 把每日记忆一起扫，`--with-user` 把 `~/.workbuddy/refs` 与个人记忆一起扫。
-默认都不扫：日报是过程记录，按现状校验路径只会得到一堆应当存在的历史引用。
+`--with-daily` 同时扫描日报，`--with-user` 同时扫描 `~/.workbuddy/refs` 与个人记忆；默认都不扫描，日报作为历史记录会保留已失效的旧路径。
 
-## 会自动做的
+## 自动处理
 
-- 符号徽记与 Emoji，连同它后面那一个空格删掉；行首缩进原本只为摆徽记时一并去掉，列表缩进保留。
-- 失效引用：同名文件在库里唯一时改写为新位置；行内只有这一个引用时删整行。找不到替代的只报不改，
-  因为把文件路径换成它的父目录会让句子读不通。
-- 句首赘语（`值得注意的是` 一类）直接去掉。
+- 删除符号徽记与 Emoji 及其后的一个空格；行首缩进仅用于摆放徽记时一并去掉，列表缩进保留。
+- 失效引用：同名文件在库内唯一时改为新位置；行内只有该引用时删除整行。找不到替代的只报告，避免把文件路径替换为父目录后句子读不通。
+- 句首赘语直接去掉。
 
-## 只报不改的
+## 只报告不修改
 
-`根因叙述`、`排查过程`、`已完成任务的过程叙述`、`箭头速记`、`碎片并列`、`临时待办`，
-标成「待核实」。这些要判断句子还成不成立，脚本判不了，硬改会把结论改坏。
+`根因叙述`、`排查过程`、`已完成任务的过程叙述`、`箭头速记`、`碎片并列`、`临时待办` 标为「待核实」，需要人工判断句子是否仍成立。`--prune-checkpoints` 另行处理过期检查点，执行前会列出待处理项。
 
-`项目规范.md` 与 `AGENTS.md` 不删行、不改措辞，只清符号与改路径；规范要改内容，走人工确认。
-
-`CHANGELOG.md` 里的路径不校验仍在不在，它是历史记录，记的是当时的位置。
+`项目规范.md` 与 `AGENTS.md` 不删行、不改措辞，只清理符号与修复路径；规范内容修改走人工确认。`CHANGELOG.md` 的历史路径不检查。
 
 ## 安全阀
 
-改写前记录结构指纹：frontmatter 闭合行、`<!-- AUTO:* -->` 标记、标题层级、表格每行列数。
-写回后重算，任何一项变化就整文件回滚并报「结构校验不过」。含「×」断开式敏感词的段落整段跳过。
+修改前记录结构指纹：frontmatter 闭合行、`<!-- AUTO:* -->` 标记、标题层级与表格列数。写回后重新计算，任一项变化就回滚并报告结构校验失败。含敏感词断开形式的段落整段跳过。
 
-## 判据细节
+## 判据与顺序
 
-- 只查带扩展名的具体文件与已知根前缀（`.workbuddy/`、`WorkingTools/`、`outputs/` 等）的目录引用；
-  `Summary/` 这类结构说明不算引用。
-- 相对路径按文件自身所在目录逐级上溯解析，再按工作区根解析，最后用同名文件后缀匹配兜底，
-  避免把 `refs/REF-*.md` 这种相对 `MEMORY.md` 的写法误判。
-- 占位符（`<slug>`、`Cxx`、`xxx`、`YYYY`）与 `D:\a\b` 这类示例路径不查。
-- 含「不存在」「已删」「旧版」「原先」的句子不查，它们本来就在说旧位置。
-
-## 与其他工具的顺序
-
-改完 `项目规范.md` 要跑 `python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py --write` 同步
-`.workbuddy/refs/REF-spec.md`，否则 `doc_audit` 的 `spec_copy` 一项会报分歧。收工前的体检仍是
-`doc_audit.py`，它判通过才发布。
+- 只检查带扩展名的具体文件与已知根前缀（`.workbuddy/`、`WorkingTools/`、`outputs/` 等）的目录引用，不把 `Summary/` 这类结构说明当引用。
+- 相对路径按文件所在目录逐级上溯解析，再按工作区根解析，最后用同名文件后缀匹配兜底。
+- 占位符（`<slug>`、`Cxx`、`xxx`、`YYYY`）与示例路径不检查；含「不存在」「已删」「旧版」「原先」的句子跳过。
+- 修改 `项目规范.md` 后运行 `python -X utf8 WorkingTools/tools/spec_sync/spec_sync.py --write` 同步 `.workbuddy/refs/REF-spec.md`，再运行 `doc_audit.py` 复查。

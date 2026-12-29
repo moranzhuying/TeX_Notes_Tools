@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 pdf_upright.py — PDF 转正（横躺课件修复）
 
 针对一种特定的坏 PDF：**横版幻灯片被打印成 A4 纵向、内容整体转了 90°，
-页面属性 `/Rotate` 却仍是 0**，于是每页都得歪着头看。雨课堂导出的课件就是典型。
+页面属性 `/Rotate` 却仍是 0**，于是每页都得歪着头看。
+雨课堂导出的课件就是典型。
 
-成因：导出走的是「打印成 PDF」链路（`Producer: Microsoft: Print To PDF`），
-幻灯片先被栅格化（如 720x1280 的竖向位图），再被打印驱动转 90° 塞进纵向 A4 纸张。
+成因：导出走的是「打印成 PDF」链路（
+`Producer: Microsoft: Print To PDF`），
+幻灯片先被栅格化（如 720x1280 的竖向位图），再被打印驱动转 90° 塞进纵向
+A4 纸张。
 旋转只落在像素里，没落进页面属性，所以任何阅读器都不会自动纠正。
 
 修复方式（**不重新编码，画质等同原件**）：
-  - 把 90° 旋转直接烘进页面几何：内容流前置一个转置矩阵，页面框换成幻灯片本身的
+  - 把 90° 旋转直接烘进页面几何：内容流前置一个转置矩阵，
+    页面框换成幻灯片本身的
     大小（`/MediaBox` = `/CropBox` = 16:9 的横向页），`/Rotate` 归 0。
-  - 这样不再依赖阅读器对 `/Rotate` 与 `/CropBox` 的解释差异 —— 早先「`/CropBox` + `/Rotate 90`」
-    的做法在 SumatraPDF 里会被它自己的 per-file 视图旋转再叠一次，看起来仍然歪。
-  - 图像是 `DCTDecode`（JPEG）位图，全程不重新编码：体积基本不变，画质与原件一致。
+  - 这样不再依赖阅读器对 `/Rotate` 与 `/CropBox` 的解释差异 ——
+    早先「`/CropBox` + `/Rotate 90`」
+    的做法在 SumatraPDF 里会被它自己的 per-file 视图旋转再叠一次，
+    看起来仍然歪。
+  - 图像是 `DCTDecode`（JPEG）位图，全程不重新编码：体积基本不变，
+    画质与原件一致。
 
     python pdf_upright.py                      # 交互面板（总面板进来就是这条路）
     python pdf_upright.py <文件或目录> ...      # 预检 + 就地修复
@@ -25,17 +31,24 @@ pdf_upright.py — PDF 转正（横躺课件修复）
     python pdf_upright.py <目录> --ccw          # 内容躺反了，按逆时针 90° 转正
     python pdf_upright.py <目录> --yes          # 不确认
 
-面板流程：问目录 → 列出该目录下的 PDF 并编号（页数 / 页面尺寸 / 幻灯片尺寸 / 是否需转正）
-→ 用编号选 `a` 全部、`1,3`、`2-4`；`r` 切含子目录、`o` 换输出目录、`d` 换转向、回车换目录。
+面板流程：问目录 → 列出该目录下的 PDF 并编号（页数 / 页面尺寸 /
+幻灯片尺寸 / 是否需转正）
+→ 用编号选 `a` 全部、`1,3`、`2-4`；`r` 切含子目录、`o` 换输出目录、`d`
+换转向、回车换目录。
 
-安全性：**默认就地修复，不留「横向版/」之类副本**；覆盖前把原件备份到系统临时目录
-`pdf_upright_backup-<时间戳>/`，打印路径可随时取回。已转正的页面（横向页 / 有文字层 /
+安全性：**默认就地修复，不留「横向版/」之类副本**；
+覆盖前把原件备份到系统临时目录
+`pdf_upright_backup-<时间戳>/`，打印路径可随时取回。已转正的页面（横向页
+/ 有文字层 /
 非整页贴图）逐页跳过，重复跑不会二次旋转。
 
-已知局限：判定只看形状（竖页 + 无文字层 + 整页竖贴图），**分不出内容往哪边躺**。
-默认按顺时针 90° 转正（打印驱动产出的是这种）；若结果倒立，说明躺反了，用 `--ccw`
+已知局限：判定只看形状（竖页 + 无文字层 + 整页竖贴图），
+**分不出内容往哪边躺**。
+默认按顺时针 90° 转正（打印驱动产出的是这种）；若结果倒立，说明躺反了，
+用 `--ccw`
 （面板按键 `d`）改逆时针。原件已备份，可以放心重试。
 """
+
 import glob
 import json
 import os
@@ -47,31 +60,33 @@ import tempfile
 from pathlib import Path
 
 #: 启动外部命令时不弹控制台窗口（GUI 子系统程序调控制台程序会弹黑窗）
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 try:
     import pymupdf
-except ImportError:          # 缺依赖时在 main() 里换解释器或给出指引
+except ImportError:  # 缺依赖时在 main() 里换解释器或给出指引
     pymupdf = None
 
 # 旧版输出目录名。现在默认就地修复，不再产出它；
 # 保留这个常量只为在递归扫描时跳过历史遗留的副本。
-LEGACY_SUBDIR = "横向版"
+_LEGACY_SUBDIR = "横向版"
 
 # 整页贴图的判定门槛：幻灯片图像须占页面面积的这个比例以上
-COVER_RATIO = 0.4
+_COVER_RATIO = 0.4
 
 
-# --------------------------------------------------------------------------
 # 依赖定位：本机 `python` 未必装了 PyMuPDF，自动找装了的解释器重跑自己
-# --------------------------------------------------------------------------
 def _has_pymupdf(exe):
     try:
-        r = subprocess.run([exe, "-c", "import pymupdf"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=30, creationflags=NO_WINDOW)
-        return r.returncode == 0
+        result = subprocess.run(
+            [exe, "-c", "import pymupdf"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            creationflags=_NO_WINDOW,
+        )
+        return result.returncode == 0
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
@@ -80,36 +95,39 @@ def _candidates():
     """按优先级给出可能的解释器路径（去重）。"""
     seen = set()
 
-    def add(p):
-        if not p:
+    def add(path):
+        if not path:
             return None
-        p = Path(p)
-        key = str(p).lower()
+        path = Path(path)
+        key = str(path).lower()
         if key in seen:
             return None
         seen.add(key)
-        return p
+        return path
 
     env = os.environ.get("PDF_UPRIGHT_PYTHON")
-    for c in (add(env), add(sys.executable)):
-        if c:
-            yield c
+    for item in (add(env), add(sys.executable)):
+        if item:
+            yield item
     for name in ("python3", "python", "py"):
-        c = add(shutil.which(name))
-        if c:
-            yield c
+        item = add(shutil.which(name))
+        if item:
+            yield item
     home = Path.home()
-    # glob 不会用非点开头的模式匹配点开头的目录，所以这里直接写 .workbuddy
+    # glob 不会用非点开头的模式匹配点开头的目录，所以这里直接写
+    # .workbuddy
     patterns = (
-        os.path.join(".workbuddy", "binaries", "python", "envs", "*", "Scripts", "python.exe"),
+        os.path.join(
+            ".workbuddy", "binaries", "python", "envs", "*", "Scripts", "python.exe"
+        ),
         os.path.join(".workbuddy", "binaries", "python", "envs", "*", "bin", "python"),
         os.path.join(".workbuddy", "binaries", "python", "versions", "*", "python.exe"),
     )
     for pat in patterns:
         for hit in sorted(glob.glob(os.path.join(str(home), pat))):
-            c = add(hit)
-            if c:
-                yield c
+            item = add(hit)
+            if item:
+                yield item
 
 
 def _reexec_with_pymupdf():
@@ -129,27 +147,28 @@ def _reexec_with_pymupdf():
             env = dict(os.environ)
             env["PDF_UPRIGHT_REEXEC"] = "1"
             try:
-                return subprocess.call([str(exe), *sys.argv], env=env,
-                                        creationflags=NO_WINDOW)
-            except OSError as e:
-                print(f"  ✗ 换解释器失败：{e}")
+                return subprocess.call(
+                    [str(exe), *sys.argv], env=env, creationflags=_NO_WINDOW
+                )
+            except OSError as error:
+                print(f"  × 换解释器失败：{error}")
                 return None
     return None
 
 
 def _missing_dep():
-    print("  ✗ 当前 Python 里没有 PyMuPDF。")
+    print("  × 当前 Python 里没有 PyMuPDF。")
     print("    换用装了它的解释器：")
-    print("      python pdf_upright.py <文件或目录>        # 用系统里任一装了 PyMuPDF 的 python")
+    print(
+        "      python pdf_upright.py <文件或目录>        # 用系统里任一装了 PyMuPDF 的 python"
+    )
     print("    或指定：set PDF_UPRIGHT_PYTHON=<python 路径>")
     print("    或安装：pip install pymupdf")
     return 2
 
 
-# --------------------------------------------------------------------------
 # 探测与转换
-# --------------------------------------------------------------------------
-def largest_image_bbox(page):
+def _largest_image_bbox(page):
     """页面上面积最大的图像在页面坐标系中的 bbox；没有图像返回 None。"""
     best = None
     for info in page.get_images(full=True):
@@ -165,18 +184,18 @@ def largest_image_bbox(page):
     return best[1] if best else None
 
 
-def is_sideways(page, bbox):
+def _is_sideways(page, bbox):
     """判断这一页是不是「横版幻灯片躺在纵向纸上」。"""
     if bbox is None:
         return False
     rect = page.rect
-    if rect.width > rect.height:                 # 页面本身已经是横向
+    if rect.width > rect.height:  # 页面本身已经是横向
         return False
-    if page.get_text().strip():                  # 有文字层 → 不是打印贴图
+    if page.get_text().strip():  # 有文字层 → 不是打印贴图
         return False
-    if bbox.height <= bbox.width:                # 幻灯片图形不是竖着贴的
+    if bbox.height <= bbox.width:  # 幻灯片图形不是竖着贴的
         return False
-    return bbox.get_area() >= COVER_RATIO * rect.get_area()
+    return bbox.get_area() >= _COVER_RATIO * rect.get_area()
 
 
 def analyze(path):
@@ -184,10 +203,10 @@ def analyze(path):
     doc = pymupdf.open(path)
     try:
         first = doc[0]
-        bbox = largest_image_bbox(first)
+        bbox = _largest_image_bbox(first)
         sideways = 0
         for page in doc:
-            if is_sideways(page, largest_image_bbox(page)):
+            if _is_sideways(page, _largest_image_bbox(page)):
                 sideways += 1
         return {
             "path": path,
@@ -203,12 +222,14 @@ def analyze(path):
         doc.close()
 
 
-def bake_upright(doc, page, box, ccw=False):
-    """把「内容竖躺」的这一页连同页面几何一起转正（旋转烘进内容流，不重编码位图）。
+def _bake_upright(doc, page, box, ccw=False):
+    """把「内容竖躺」的这一页连同页面几何一起转正（旋转烘进内容流，
+    不重编码位图）。
 
     `box` 是幻灯片在页面坐标系里的矩形。转正后：
-      - 页面框 = (box 高) × (box 宽)，即 16:9 横向；
-      - 内容流前置一个转置矩阵：默认顺时针 90°（`0 -1 1 0`，打印驱动产出的那类），
+      - 页面框 = （box 高） × （box 宽），即 16:9 横向；
+      - 内容流前置一个转置矩阵：默认顺时针 90°（`0 -1 1 0`，
+        打印驱动产出的那类），
         `ccw=True` 时改逆时针 90°（`0 1 -1 0`，内容躺反了的那种）；
       - `/Rotate` 归 0 —— 方向只由几何决定，阅读器没有解释余地。
     """
@@ -230,7 +251,7 @@ def bake_upright(doc, page, box, ccw=False):
         tail = doc.xref_stream(contents[-1])
         doc.update_stream(contents[-1], tail + b"\nQ\n")
 
-    page_box = "[0 0 %.4f %.4f]" % (new_w, new_h)
+    page_box = f"[0 0 {new_w:.4f} {new_h:.4f}]"
     for key in ("MediaBox", "CropBox"):
         doc.xref_set_key(page.xref, key, page_box)
     existing = doc.xref_get_keys(page.xref)
@@ -250,8 +271,8 @@ def convert(src, dst, ccw=False):
     fixed = kept = 0
     try:
         for page in doc:
-            bbox = largest_image_bbox(page)
-            if is_sideways(page, bbox) and bake_upright(doc, page, bbox, ccw):
+            bbox = _largest_image_bbox(page)
+            if _is_sideways(page, bbox) and _bake_upright(doc, page, bbox, ccw):
                 fixed += 1
             else:
                 kept += 1
@@ -267,37 +288,42 @@ def convert(src, dst, ccw=False):
     }
 
 
-def human(n):
-    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+def _human(count):
+    return f"{count / 1048576:.1f} MB" if count >= 1048576 else f"{count / 1024:.0f} KB"
 
 
-def collect(inputs, recursive=False):
+def _collect(inputs, recursive=False):
     """把「文件或目录」展开成 PDF 文件列表。"""
     files = []
     for item in inputs:
-        p = Path(str(item).strip().strip('"').strip("'"))
-        if p.is_dir():
-            files.extend(find_pdfs(p, recursive))
-        elif p.is_file():
-            files.append(str(p))
+        path = Path(str(item).strip().strip('"').strip("'"))
+        if path.is_dir():
+            files.extend(_find_pdfs(path, recursive))
+        elif path.is_file():
+            files.append(str(path))
     return files
 
 
-def find_pdfs(folder, recursive=False):
-    """目录下的 PDF；顺带排除旧版输出目录里的副本，免得把历史产出当输入。"""
+def _find_pdfs(folder, recursive=False):
+    """目录下的 PDF；顺带排除旧版输出目录里的副本，
+    免得把历史产出当输入。
+    """
     folder = Path(folder)
     it = folder.rglob("*.pdf") if recursive else folder.glob("*.pdf")
-    return sorted(str(p) for p in it
-                  if p.is_file() and p.parent.name != LEGACY_SUBDIR)
+    return sorted(
+        str(path)
+        for path in it
+        if path.is_file() and path.parent.name != _LEGACY_SUBDIR
+    )
 
 
-def parse_selection(text, n):
+def _parse_selection(text, count):
     """`a` / `1,3` / `2-4` → 序号列表（1 基）；看不懂返回 None。"""
-    t = text.strip().lower()
-    if t in ("a", "all", "*"):
-        return list(range(1, n + 1))
+    title = text.strip().lower()
+    if title in ("a", "all", "*"):
+        return list(range(1, count + 1))
     picked = []
-    for piece in t.replace(" ", "").split(","):
+    for piece in title.replace(" ", "").split(","):
         if not piece:
             continue
         if "-" in piece:
@@ -309,23 +335,25 @@ def parse_selection(text, n):
             picked.append(int(piece))
         else:
             return None
-    picked = sorted({i for i in picked if 1 <= i <= n})
+    picked = sorted({i for i in picked if 1 <= i <= count})
     return picked or None
 
 
-def validate_output_parent(path):
+def _validate_output_parent(path):
     for parent in reversed(path.parents):
         try:
             info = parent.lstat()
         except FileNotFoundError:
             continue
-        redirection = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        redirection = (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
         if not stat.S_ISDIR(info.st_mode) or redirection:
             raise ValueError(f"输出父路径不是普通目录：{parent}")
 
 
 def output_plan(rows, outdir=None, in_place=False):
-    """Resolve every source and destination before processing any PDF."""
+    """处理任何 PDF 之前先解析全部来源与目标。"""
     if in_place and outdir is not None:
         raise ValueError("--in-place 与 --out 只能选用一个。")
     sources = []
@@ -342,7 +370,7 @@ def output_plan(rows, outdir=None, in_place=False):
         return []
     if in_place:
         for src in sources:
-            validate_output_parent(src)
+            _validate_output_parent(src)
         return [(src, src, src.stat()) for src in sources]
     if outdir is None:
         raise ValueError("请选择输出目录或明确指定 --in-place。")
@@ -355,7 +383,7 @@ def output_plan(rows, outdir=None, in_place=False):
     plan = []
     for src in sources:
         dst = root / src.relative_to(common)
-        validate_output_parent(dst)
+        _validate_output_parent(dst)
         if dst.exists() or dst.is_symlink():
             raise ValueError(f"输出已存在或包含链接：{dst}")
         key = str(dst).casefold()
@@ -366,16 +394,16 @@ def output_plan(rows, outdir=None, in_place=False):
     return plan
 
 
-def fingerprint(info):
+def _fingerprint(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
-    """返回 (成功份数, 失败份数)。写入前核对完整映射。"""
+    """返回（成功份数，失败份数）。写入前核对完整映射。"""
     try:
         plan = output_plan(rows, outdir, in_place)
     except (OSError, ValueError) as error:
-        print(f"  ✗ {error}")
+        print(f"  × {error}")
         return 0, 1
     if not plan:
         print("  没有需要转正的页面。")
@@ -383,15 +411,24 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
     for src, dst, _ in plan:
         print(f"  {src} → {dst}")
     if os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
-        print("TOOLBOX_CONFIRM " + json.dumps({
-            "action": "replace" if in_place else "convert",
-            "files": [str(src.absolute()) for src, _, _ in plan],
-            "destinations": [str(dst.absolute()) for _, dst, _ in plan],
-        }), file=sys.stderr, flush=True)
+        print(
+            "TOOLBOX_CONFIRM "
+            + json.dumps(
+                {
+                    "action": "replace" if in_place else "convert",
+                    "files": [str(src.absolute()) for src, _, _ in plan],
+                    "destinations": [str(dst.absolute()) for _, dst, _ in plan],
+                }
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
         assume_yes = False
     if not assume_yes:
         try:
-            confirmed = input(f"\\n  转换这 {len(plan)} 份？[y/N] ").strip().lower() in {"y", "yes"}
+            confirmed = input(
+                f"\\n  转换这 {len(plan)} 份？[y/N] "
+            ).strip().lower() in {"y", "yes"}
         except (EOFError, KeyboardInterrupt):
             confirmed = False
         if os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
@@ -404,11 +441,11 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
     for number, (src, dst, expected) in enumerate(plan, 1):
         work = None
         try:
-            validate_output_parent(dst)
+            _validate_output_parent(dst)
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not in_place and (dst.exists() or dst.is_symlink()):
                 raise ValueError("输出目标在预览后发生变化")
-            if fingerprint(src.stat()) != fingerprint(expected) or src.is_symlink():
+            if _fingerprint(src.stat()) != _fingerprint(expected) or src.is_symlink():
                 raise ValueError("输入在预览后发生变化")
             if in_place:
                 if backup_dir is None:
@@ -421,11 +458,12 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
                 if archive.stat().st_size != expected.st_size:
                     raise OSError("原件备份大小不符")
                 print(f"  备份 {archive} ← {src}")
-            with tempfile.NamedTemporaryFile(prefix=".pdf-upright-", suffix=".pdf",
-                                             dir=dst.parent, delete=False) as stage:
+            with tempfile.NamedTemporaryFile(
+                prefix=".pdf-upright-", suffix=".pdf", dir=dst.parent, delete=False
+            ) as stage:
                 work = Path(stage.name)
             result = convert(str(src), str(work), ccw)
-            if fingerprint(src.stat()) != fingerprint(expected) or src.is_symlink():
+            if _fingerprint(src.stat()) != _fingerprint(expected) or src.is_symlink():
                 raise ValueError("转换过程中输入发生变化")
             if in_place:
                 os.replace(work, dst)
@@ -433,53 +471,59 @@ def run_convert(rows, outdir=None, assume_yes=False, ccw=False, in_place=False):
             else:
                 os.link(work, dst)
             done += 1
-            print(f"  ✓ {dst}，转正 {result['fixed']} 页")
+            print(f"  √ {dst}，转正 {result['fixed']} 页")
         except Exception as error:
             failed += 1
-            print(f"  ✗ {src}：{type(error).__name__} {error}")
+            print(f"  × {src}：{type(error).__name__} {error}")
         finally:
             if work is not None:
                 try:
                     work.unlink(missing_ok=True)
                 except OSError as error:
-                    print(f"  ✗ 临时文件未清理：{work}（{error}）")
+                    print(f"  × 临时文件未清理：{work}（{error}）")
                     failed += 1
     print(f"  完成 {done} 份，失败 {failed} 份。")
     return done, failed
 
 
 def preflight(files):
-    """打印编号表（一行一份），返回 [(文件, 分析结果)]；编号与打印序号严格对应。"""
+    """打印编号表（一行一份），返回 [(文件, 分析结果)]；
+    编号与打印序号严格对应。
+    """
     rows = []
     print("  " + "-" * 68)
-    for i, f in enumerate(files, 1):
-        name = Path(f).name
+    for i, file in enumerate(files, 1):
+        name = Path(file).name
         try:
-            info = analyze(f)
-        except Exception as e:
-            rows.append((f, None))
-            print(f"  {i:>2}. {name}　✗ 打不开（{type(e).__name__}）：{e}")
+            info = analyze(file)
+        except Exception as error:
+            rows.append((file, None))
+            print(f"  {i:>2}. {name}　× 打不开（{type(error).__name__}）：{error}")
             continue
-        rows.append((f, info))
+        rows.append((file, info))
         if info["sideways"]:
             tag = f"需转正（{info['sideways_pages']}/{info['pages']} 页）"
         else:
             tag = "跳过（横向 / 有文字层 / 无整页贴图）"
-        slide = (f"{info['bw']:.0f}×{info['bh']:.0f}" if info["bw"] else "—")
-        print(f"  {i:>2}. {name:<28} {info['pages']:>3} 页　"
-              f"{info['pw']:.0f}×{info['ph']:.0f} → {slide}　{tag}")
+        slide = f"{info['bw']:.0f}×{info['bh']:.0f}" if info["bw"] else "—"
+        print(
+            f"  {i:>2}. {name:<28} {info['pages']:>3} 页　"
+            f"{info['pw']:.0f}×{info['ph']:.0f} → {slide}　{tag}"
+        )
     print("  " + "-" * 68)
     need = sum(1 for _f, info in rows if info and info["sideways"])
     unreadable = sum(info is None for _f, info in rows)
-    print(f"  共 {len(rows)} 份：需转正 {need}，跳过 {len(rows) - need - unreadable}，无法读取 {unreadable}。")
+    print(
+        f"  共 {len(rows)} 份：需转正 {need}，跳过 {len(rows) - need - unreadable}，无法读取 {unreadable}。"
+    )
     return rows
 
 
-# --------------------------------------------------------------------------
 # 交互面板
-# --------------------------------------------------------------------------
-def ask_dir():
-    """问一个目录（也接受单个 PDF；回车用当前目录）。返回 (kind, Path) 或 None。"""
+def _ask_dir():
+    """问一个目录（也接受单个 PDF；回车用当前目录）。返回 (kind, Path)
+    或 None。
+    """
     print("  PDF 所在目录（可粘贴或拖入路径；回车用当前目录；q 退出）：")
     while True:
         try:
@@ -488,15 +532,15 @@ def ask_dir():
             return None
         if line.lower() in ("q", "quit"):
             return None
-        p = Path(line) if line else Path.cwd()
-        if p.is_file() and p.suffix.lower() == ".pdf":
-            return ("file", p)
-        if p.is_dir():
-            return ("dir", p.resolve())
-        print("      ✗ 既不是目录也不是 PDF 文件，再试一次")
+        path = Path(line) if line else Path.cwd()
+        if path.is_file() and path.suffix.lower() == ".pdf":
+            return ("file", path)
+        if path.is_dir():
+            return ("dir", path.resolve())
+        print("      × 既不是目录也不是 PDF 文件，再试一次")
 
 
-def pause():
+def _pause():
     """等一次回车；返回 False 表示该退出了。"""
     try:
         input("\n  按回车继续…")
@@ -505,7 +549,7 @@ def pause():
         return False
 
 
-def interactive():
+def _interactive():
     print("=" * 68)
     print("  PDF 转正（横躺课件修复）")
     print("=" * 68)
@@ -518,24 +562,24 @@ def interactive():
     recursive = False
     ccw = False
     while True:
-        target = ask_dir()
+        target = _ask_dir()
         if target is None:
             return 0
         kind, path = target
 
-        if kind == "file":                       # 直接给了一份 PDF：只处理它
+        if kind == "file":  # 直接给了一份 PDF：只处理它
             print()
             rows = preflight([str(path)])
             run_convert(rows, outdir, assume_yes=True, ccw=ccw, in_place=outdir is None)
-            if not pause():
+            if not _pause():
                 return 0
             continue
 
-        while True:                              # 同一目录里反复选
-            files = find_pdfs(path, recursive)
+        while True:  # 同一目录里反复选
+            files = _find_pdfs(path, recursive)
             if not files:
                 if recursive:
-                    print(f"  ✗ {path} 及其子目录下没有 PDF。")
+                    print(f"  × {path} 及其子目录下没有 PDF。")
                     break
                 print(f"  {path} 下没有 PDF，改成含子目录再看…")
                 recursive = True
@@ -544,7 +588,9 @@ def interactive():
             rows = preflight(files)
             print(f"  目录：{path}{'（含子目录）' if recursive else ''}")
             print(f"  输出：{outdir or '就地覆盖原文件（原件备份到系统临时目录）'}")
-            print(f"  转向：{'逆时针 90°' if ccw else '顺时针 90°'}（转出来倒立就换一个）")
+            print(
+                f"  转向：{'逆时针 90°' if ccw else '顺时针 90°'}（转出来倒立就换一个）"
+            )
             print()
             print("     a                 全部转换")
             print("     1 或 1,3 或 2-4   只转这几个序号")
@@ -569,36 +615,41 @@ def interactive():
                 continue
             if ans == "o":
                 try:
-                    d = input("  输出目录（留空恢复就地修复）：").strip().strip('"').strip("'")
+                    text = (
+                        input("  输出目录（留空恢复就地修复）：")
+                        .strip()
+                        .strip('"')
+                        .strip("'")
+                    )
                 except (EOFError, KeyboardInterrupt):
                     return 0
-                outdir = d or None
+                outdir = text or None
                 continue
 
-            picks = parse_selection(ans, len(rows))
+            picks = _parse_selection(ans, len(rows))
             if picks is None:
-                print("  ✗ 没看懂，用 a / 1,3 / 2-4 / r / o / d / 回车。")
+                print("  × 没看懂，用 a / 1,3 / 2-4 / r / o / d / 回车。")
                 continue
             chosen = []
             for i in picks:
-                f, info = rows[i - 1]
+                handle, info = rows[i - 1]
                 if info and info["sideways"]:
-                    chosen.append((f, info))
+                    chosen.append((handle, info))
                 else:
-                    print(f"  · 第 {i} 份（{Path(f).name}）不需要转正，跳过")
+                    print(f"  · 第 {i} 份（{Path(handle).name}）不需要转正，跳过")
             if not chosen:
                 print("  选中的都不需要转正。")
             else:
-                run_convert(chosen, outdir, assume_yes=True, ccw=ccw, in_place=outdir is None)   # 已用编号选过，不再二次确认
-            if not pause():
+                run_convert(
+                    chosen, outdir, assume_yes=True, ccw=ccw, in_place=outdir is None
+                )  # 已用编号选过，不再二次确认
+            if not _pause():
                 return 0
 
 
-# --------------------------------------------------------------------------
 # 命令行
-# --------------------------------------------------------------------------
 def cli(argv):
-    args = [a for a in argv]
+    args = [item for item in argv]
     dry = "--dry" in args
     yes = "--yes" in args
     ccw = "--ccw" in args
@@ -610,23 +661,25 @@ def cli(argv):
             i = args.index(flag)
             if i + 1 < len(args):
                 outdir = args[i + 1]
-                del args[i:i + 2]
+                del args[i : i + 2]
     in_place = "--in-place" in args
     if in_place and outdir is not None:
-        print("  ✗ --in-place 与 --out 只能选用一个。")
+        print("  × --in-place 与 --out 只能选用一个。")
         return 1
     for flag in ("--dry", "--yes", "--ccw", "--in-place", "-r", "--recursive"):
         while flag in args:
             args.remove(flag)
-    inputs = [a for a in args if not a.startswith("-")]
+    inputs = [arg for arg in args if not arg.startswith("-")]
     if not inputs:
-        print("用法：python pdf_upright.py <文件或目录> ... [--dry] [-o 另存目录] "
-              "[-r 含子目录] [--ccw] [--yes] [--in-place]")
+        print(
+            "用法：python pdf_upright.py <文件或目录> ... [--dry] [-o 另存目录] "
+            "[-r 含子目录] [--ccw] [--yes] [--in-place]"
+        )
         print("      默认只预检；写入请使用 -o 另存目录或 --in-place。")
         print("      默认顺时针转正；转出来是倒立的话加 --ccw 换逆时针。")
         return 1
 
-    files = collect(inputs, recursive)
+    files = _collect(inputs, recursive)
     if not files:
         print("没有找到 PDF。")
         return 1
@@ -644,7 +697,11 @@ def cli(argv):
         print("  仅预检，未写文件。请使用 -o 或 --in-place。")
         return 0
     done, failed = run_convert(rows, outdir, assume_yes=yes, ccw=ccw, in_place=in_place)
-    if not done and not failed and os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert"):
+    if (
+        not done
+        and not failed
+        and os.environ.get("TOOLBOX_CONFIRM") in ("replace", "convert")
+    ):
         return 3
     return 0 if failed == 0 and done == need else 1
 
@@ -662,7 +719,7 @@ def main():
         return _missing_dep()
 
     if not sys.argv[1:]:
-        return interactive()
+        return _interactive()
     return cli(sys.argv[1:])
 
 

@@ -29,7 +29,12 @@ def _https_url(url):
         url = "https:" + url
     try:
         parts = urllib.parse.urlsplit(url)
-        if parts.scheme.lower() != "https" or not parts.hostname or parts.username or parts.password:
+        if (
+            parts.scheme.lower() != "https"
+            or not parts.hostname
+            or parts.username
+            or parts.password
+        ):
             raise ValueError
         parts.port
     except ValueError:
@@ -66,7 +71,8 @@ def fetch_subtitle(url, cookiefile=None, retries=2):
     url = _https_url(url)
     jar = _cookie_jar(cookiefile)
     opener = urllib.request.build_opener(
-        urllib.request.HTTPCookieProcessor(jar), _SafeRedirectHandler(),
+        urllib.request.HTTPCookieProcessor(jar),
+        _SafeRedirectHandler(),
     )
     attempts = max(0, min(5, int(retries))) + 1
     for attempt in range(attempts):
@@ -90,7 +96,9 @@ def _eligible(item):
     if not isinstance(item, dict):
         return False
     # 不把弹幕或评论轨道误当成字幕；未知格式不列入候选。
-    descriptor = " ".join(str(item.get(key, "")) for key in ("name", "ext", "url", "format_id"))
+    descriptor = " ".join(
+        str(item.get(key, "")) for key in ("name", "ext", "url", "format_id")
+    )
     if re.search(r"danmaku|comments?|弹幕|评论", descriptor, re.I):
         return False
     return str(item.get("ext") or "").lower() in _FORMATS + ("",)
@@ -101,7 +109,9 @@ def pick_track(subtitles, auto, prefer=None):
     tables = [table if isinstance(table, dict) else {} for table in (subtitles, auto)]
     languages = [prefer] if prefer else list(_LANGUAGES)
     if not prefer:
-        languages += [lang for table in tables for lang in table if lang not in languages]
+        languages += [
+            lang for table in tables for lang in table if lang not in languages
+        ]
     for lang in languages:
         if re.search(r"danmaku|comments?|弹幕|评论", str(lang), re.I):
             continue
@@ -153,8 +163,11 @@ def _json_segments(text):
             raise ValueError
         for item in data[key]:
             start = item.get("from", item.get("start", 0))
-            segment = _segment(start, item.get("to", item.get("end", start)),
-                               item.get("content", item.get("text", "")))
+            segment = _segment(
+                start,
+                item.get("to", item.get("end", start)),
+                item.get("content", item.get("text", "")),
+            )
             if segment:
                 out.append(segment)
     return out
@@ -168,7 +181,9 @@ def _seconds(timestamp):
     minutes = int(parts[-2])
     if not 0 <= seconds < 60 or (len(parts) == 3 and not 0 <= minutes < 60):
         raise ValueError
-    return _number((int(parts[0]) * 3600 if len(parts) == 3 else 0) + minutes * 60 + seconds)
+    return _number(
+        (int(parts[0]) * 3600 if len(parts) == 3 else 0) + minutes * 60 + seconds
+    )
 
 
 def _timed_segments(text, vtt):
@@ -181,24 +196,31 @@ def _timed_segments(text, vtt):
             continue
         index = next((i for i, line in enumerate(lines) if "-->" in line), None)
         if index is None:
-            # 部分平台的 SRT 含孤立序号块；只忽略纯数字，不吞掉任意损坏正文。
+            # 部分平台的 SRT 含孤立序号块；只忽略纯数字，
+            # 不吞掉任意损坏正文。
             if not vtt and block.strip() and not block.strip().isdigit():
                 raise ValueError
             continue
         match = re.match(pattern, lines[index].strip())
         if not match:
-            # 上游可能生成 NaN/undefined 时间轴；跳过这一条，不丢整集字幕。
+            # 上游可能生成 NaN/undefined 时间轴；跳过这一条，
+            # 不丢整集字幕。
             if not vtt and re.search(r"(?i)\b(?:NaN|undefined)\b", lines[index]):
                 continue
             raise ValueError
-        # 异常时间行有时与上一条粘成同一块，不能把坏 cue 文本拼入上一条。
-        content_lines = lines[index + 1:]
-        bad_line = next((i for i, line in enumerate(content_lines) if "-->" in line), None)
+        # 异常时间行有时与上一条粘成同一块，不能把坏 cue
+        # 文本拼入上一条。
+        content_lines = lines[index + 1 :]
+        bad_line = next(
+            (i for i, line in enumerate(content_lines) if "-->" in line), None
+        )
         if bad_line is not None:
             content_lines = content_lines[:bad_line]
             if content_lines and content_lines[-1].strip().isdigit():
                 content_lines.pop()
-        segment = _segment(_seconds(match[1]), _seconds(match[2]), " ".join(content_lines))
+        segment = _segment(
+            _seconds(match[1]), _seconds(match[2]), " ".join(content_lines)
+        )
         # 仅消除完全相同的 cue；不按文本去重，以保留真实重复句。
         if segment and (not out or segment != out[-1]):
             out.append(segment)

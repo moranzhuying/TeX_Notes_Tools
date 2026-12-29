@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-launcher.py — 工具集总面板
+"""launcher.py — 工具集总面板。
 
 WorkingTools 下每个工具各占一个子目录，本脚本是它们的统一入口：
 
@@ -27,16 +25,21 @@ WorkingTools 下每个工具各占一个子目录，本脚本是它们的统一�
 | `doc-hygiene/`     | 文档卫生（过时引用 / 风格违规 / 检查点积压 / 常驻监测）   |
 | `terms/`           | 术语（注入块 / 节映射 / 表格体检 / 候选回流）        |
 
-**一个面板选项 = 一个同名目录**，脚本、说明与配置都放在自己目录里，互不混。
+**一个面板选项 = 一个同名目录**，脚本、说明与配置都放在自己目录里，
+互不混。
 选项 4 为 progress/ 的工作台入口。
-除「提交前本机信息扫描」「配置路径检查」两项是直接带参数跑完之后回到面板，
-其余各项都是**进入自己的交互面板**，在里面就能完成操作（不必再敲命令行参数）。
+除「提交前本机信息扫描」「配置路径检查」
+两项是直接带参数跑完之后回到面板，
+其余各项都是**进入自己的交互面板**，
+在里面就能完成操作（不必再敲命令行参数）。
 
 用法：
     python launcher.py
 
-要图形界面就用同目录的 `panel_gui.py`（本地网页，卡片式面板，MENU 与本文件共用）。
+要图形界面就用同目录的 `panel_gui.py`（本地网页，卡片式面板，MENU
+与本文件共用）。
 """
+
 import os
 import shlex
 import subprocess
@@ -45,73 +48,173 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):
-    # 打包进 exe 时 __file__ 在解包临时目录；脚本始终在 exe 旁的 tools/ 下。
-    TOOLS_ROOT = Path(sys.executable).resolve().parent
-    SCRIPT_ROOT = TOOLS_ROOT / "tools"
-    if not SCRIPT_ROOT.is_dir():      # 老布局：脚本与 exe 同目录
-        SCRIPT_ROOT = TOOLS_ROOT
+    # 打包进 exe 时 __file__ 在解包临时目录；脚本始终在 exe 旁的 tools/
+    # 下。
+    _TOOLS_ROOT = Path(sys.executable).resolve().parent
+    _SCRIPT_ROOT = _TOOLS_ROOT / "tools"
+    if not _SCRIPT_ROOT.is_dir():  # 老布局：脚本与 exe 同目录
+        _SCRIPT_ROOT = _TOOLS_ROOT
 else:
-    SCRIPT_ROOT = _HERE.parent / "tools"   # WorkingTools/tools
-    TOOLS_ROOT = _HERE.parent              # WorkingTools
-WORKSPACE = TOOLS_ROOT.parent
+    _SCRIPT_ROOT = _HERE.parent / "tools"  # WorkingTools/tools
+    _TOOLS_ROOT = _HERE.parent  # WorkingTools
+_WORKSPACE = _TOOLS_ROOT.parent
 
-# (序号, 标题, 相对脚本路径, 运行方式, 分组)
-#   面板 = 前台运行，退出后回到本面板
-#   后台 / 后台:附加参数 = 启动后立即返回（服务类）
-#   参数 = 前台运行并附加命令行参数
+# （序号，标题，相对脚本路径，运行方式，分组）
+# 面板 = 前台运行，退出后回到本面板
+# 后台 / 后台：附加参数 = 启动后立即返回（服务类）
+# 参数 = 前台运行并附加命令行参数
 MENU = [
-    ("1", "设置 git 基本信息（环境检测 / 账户 / SSH）", "git-setup/git_setup.py", "面板", "核心工具"),
-    ("2", "笔记工作区管理（仓库状态 / 批量提交 / 建仓库）", "manager/manager.py", "面板", "核心工具"),
+    (
+        "1",
+        "设置 git 基本信息（环境检测 / 账户 / SSH）",
+        "git-setup/git_setup.py",
+        "面板",
+        "核心工具",
+    ),
+    (
+        "2",
+        "笔记工作区管理（仓库状态 / 批量提交 / 建仓库）",
+        "manager/manager.py",
+        "面板",
+        "核心工具",
+    ),
     ("3", "符号库管理", "symbols/symbols.py", "面板", "核心工具"),
-    ("4", "写作工作台（启动配置 / 默认只读）", "progress/workbench_launcher.py", "面板", "核心工具"),
-
+    (
+        "4",
+        "写作工作台（启动配置 / 默认只读）",
+        "progress/workbench_launcher.py",
+        "面板",
+        "核心工具",
+    ),
     ("5", "从模板新建笔记", "new_note/new_note.py", "面板", "创建与维护"),
-    ("6", "大纲工具（创建 / 导出 / 校验）", "outline_tool/outline_tool.py", "面板", "创建与维护"),
-    ("7", "笔记工具（提交 / 习题模式 / 补导引小结）", "note_tools/note_tools.py", "面板", "创建与维护"),
-    ("8", "清理编译产物（aux / log / xdv …）", "clean-aux/clean_aux.py", "面板", "创建与维护"),
-    ("21", "术语（注入块 / 节映射 / 表格体检 / 候选回流）", "terms/terms.py", "面板", "创建与维护"),
-
-    ("9", "仓库体检（规范 / 误跟踪 / 未提交）", "repo-check/repo_check.py", "面板", "信息安全与提交"),
-    ("10", "提交前本机信息扫描（全量体检）", "check_sensitive/check_sensitive.py", "参数:--tracked", "信息安全与提交"),
-    ("11", "配置路径检查与修复", "sync_paths/sync_paths.py", "参数:--check", "信息安全与提交"),
+    (
+        "6",
+        "大纲工具（创建 / 导出 / 校验）",
+        "outline_tool/outline_tool.py",
+        "面板",
+        "创建与维护",
+    ),
+    (
+        "7",
+        "笔记工具（提交 / 习题模式 / 补导引小结）",
+        "note_tools/note_tools.py",
+        "面板",
+        "创建与维护",
+    ),
+    (
+        "8",
+        "清理编译产物（aux / log / xdv …）",
+        "clean-aux/clean_aux.py",
+        "面板",
+        "创建与维护",
+    ),
+    (
+        "21",
+        "术语（注入块 / 节映射 / 表格体检 / 候选回流）",
+        "terms/terms.py",
+        "面板",
+        "创建与维护",
+    ),
+    (
+        "9",
+        "仓库体检（规范 / 误跟踪 / 未提交）",
+        "repo-check/repo_check.py",
+        "面板",
+        "信息安全与提交",
+    ),
+    (
+        "10",
+        "提交前本机信息扫描（全量体检）",
+        "check_sensitive/check_sensitive.py",
+        "参数:--tracked",
+        "信息安全与提交",
+    ),
+    (
+        "11",
+        "配置路径检查与修复",
+        "sync_paths/sync_paths.py",
+        "参数:--check",
+        "信息安全与提交",
+    ),
     ("12", "提交本工具集到 GitHub", "commit/commit.py", "面板", "信息安全与提交"),
-
-    ("13", "视频转文字（字幕优先 / 本地 whisper 兜底）", "video2text/video2text.py", "面板", "素材与转写"),
-
-    ("20", "素材核对（图数 / TOC 全集 / 页眉页码 / 干跑对盘）", "materials_check/materials_check.py", "参数:--root {workspace}", "素材与转写"),
-
-    ("14", "项目规范副本一致性（检查 / 同步）", "spec_sync/spec_sync.py", "面板", "信息安全与提交"),
-
-    ("15", "PDF 转正（横躺课件就地转正 16:9）", "pdf-upright/pdf_upright.py", "面板", "PDF 处理"),
-
-    ("16", "笔记目录监测（本地变更报告）", "watch-notes/watch_notes.py", "面板", "运行监测"),
-
-    ("17", "文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后）", "doc_audit/doc_audit.py", "参数:--root {workspace}", "信息安全与提交"),
-
-    ("18", "敏感词扫描（提示词守卫 / 全库体检）", "sensitive_scan/scan.py", "参数:--audit {workspace}", "信息安全与提交"),
-
-    ("19", "文档卫生（过时引用 / 风格）", "doc-hygiene/doc_hygiene.py", "参数:--root {workspace}", "信息安全与提交"),
-
+    (
+        "13",
+        "视频转文字（字幕优先 / 本地 whisper 兜底）",
+        "video2text/video2text.py",
+        "面板",
+        "素材与转写",
+    ),
+    (
+        "20",
+        "素材核对（图数 / TOC 全集 / 页眉页码 / 干跑对盘）",
+        "materials_check/materials_check.py",
+        "参数:--root {workspace}",
+        "素材与转写",
+    ),
+    (
+        "14",
+        "项目规范副本一致性（检查 / 同步）",
+        "spec_sync/spec_sync.py",
+        "面板",
+        "信息安全与提交",
+    ),
+    (
+        "15",
+        "PDF 转正（横躺课件就地转正 16:9）",
+        "pdf-upright/pdf_upright.py",
+        "面板",
+        "PDF 处理",
+    ),
+    (
+        "16",
+        "笔记目录监测（本地变更报告）",
+        "watch-notes/watch_notes.py",
+        "面板",
+        "运行监测",
+    ),
+    (
+        "17",
+        "文档体检（悬空引用 / 覆盖数 / 目录清单 / 滞后）",
+        "doc_audit/doc_audit.py",
+        "参数:--root {workspace}",
+        "信息安全与提交",
+    ),
+    (
+        "18",
+        "敏感词扫描（提示词守卫 / 全库体检）",
+        "sensitive_scan/scan.py",
+        "参数:--audit {workspace}",
+        "信息安全与提交",
+    ),
+    (
+        "19",
+        "文档卫生（过时引用 / 风格）",
+        "doc-hygiene/doc_hygiene.py",
+        "参数:--root {workspace}",
+        "信息安全与提交",
+    ),
 ]
 
-SUBMIT_NO = "12"          # 打 * 标记的那一项
+SUBMIT_NO = "12"  # 打 * 标记的那一项
 
 
 def clear():
-    """清屏，使画面只保留当前内容（与 symbols.py / manager.py 保持一致）。"""
+    """清屏，使画面只保留当前内容（与 symbols.py / manager.py
+    保持一致）。
+    """
     try:
         os.system("cls" if os.name == "nt" else "clear")
     except Exception:
         print("\n" * 40)
 
 
-def show_menu():
+def _show_menu():
     print("=" * 64)
     print("  LaTeX 笔记工具集")
     print("=" * 64)
-    print(f"  工作区：{WORKSPACE}")
-    print(f"  工具根：{TOOLS_ROOT}")
-    print(f"  脚本根：{SCRIPT_ROOT}")
+    print(f"  工作区：{_WORKSPACE}")
+    print(f"  工具根：{_TOOLS_ROOT}")
+    print(f"  脚本根：{_SCRIPT_ROOT}")
     print("-" * 64)
     group = None
     for no, title, _rel, _mode, grp in MENU:
@@ -128,36 +231,45 @@ def show_menu():
 def split_args(text):
     """按 Windows 习惯拆附加参数：反斜杠是路径分隔符，不当转义符。
 
-    shlex 默认 posix 模式会把 `--out D:\\a\\b` 里的反斜杠吃掉，路径变成 `D:ab`。
-    posix=False 保留引号，这里再手工去掉成对的引号。
+    shlex 默认 posix 模式会把 `--out D:\\a\\b` 里的反斜杠吃掉，
+    路径变成 `D:ab`。posix=False 保留引号，这里再手工去掉成对的引号。
     """
     try:
         parts = shlex.split(text, posix=False)
-    except ValueError as e:
-        raise ValueError(f"附加参数写法有误：{e}") from e
-    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p
-            for p in parts]
+    except ValueError as error:
+        raise ValueError(f"附加参数写法有误：{error}") from error
+    return [
+        (
+            part[1:-1]
+            if len(part) >= 2 and part[0] == part[-1] and part[0] in "\"'"
+            else part
+        )
+        for part in parts
+    ]
 
 
 def menu_args(mode, workspace):
     if not mode.startswith(("参数:", "后台:")):
         return []
-    return [str(workspace) if arg == "{workspace}" else arg
-            for arg in split_args(mode.split(":", 1)[1])]
+    return [
+        str(workspace) if arg == "{workspace}" else arg
+        for arg in split_args(mode.split(":", 1)[1])
+    ]
 
 
 def run(item):
     """执行菜单项。返回 False 表示无需等待回车。"""
     _no, _title, rel, mode, _grp = item
-    script = SCRIPT_ROOT / rel
+    script = _SCRIPT_ROOT / rel
     if not script.is_file():
-        print(f"  ✗ 未找到 {rel}")
+        print(f"  × 未找到 {rel}")
         return True
 
     args = [sys.executable, str(script)]
     try:
-        sys.path.insert(0, str(SCRIPT_ROOT))
+        sys.path.insert(0, str(_SCRIPT_ROOT))
         import app_paths
+
         args += menu_args(mode, app_paths.workspace())
         if mode == "后台" or mode.startswith("后台:"):
             subprocess.Popen(args, cwd=str(script.parent))
@@ -166,8 +278,8 @@ def run(item):
         subprocess.run(args, cwd=str(script.parent))
     except KeyboardInterrupt:
         print("\n  已中断。")
-    except (OSError, ValueError) as e:
-        print(f"  启动失败：{e}")
+    except (OSError, ValueError) as error:
+        print(f"  启动失败：{error}")
     return True
 
 
@@ -179,7 +291,7 @@ def main():
 
     while True:
         clear()
-        show_menu()
+        _show_menu()
         try:
             choice = input("\n  选择（回车退出）: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -188,7 +300,7 @@ def main():
         if not choice or choice == "0":
             break
 
-        item = next((m for m in MENU if m[0] == choice), None)
+        item = next((match for match in MENU if match[0] == choice), None)
         if item is None:
             continue
 

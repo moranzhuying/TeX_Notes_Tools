@@ -1,4 +1,4 @@
-"""Regression tests for outline and ledger diagnostics."""
+"""大纲与台账诊断的回归测试。"""
 
 import contextlib
 import io
@@ -26,29 +26,34 @@ class RoundtripDiagnosticsTests(unittest.TestCase):
 
     def run_check(self, got, have):
         same = [code for code in got if have.get(code) == got[code]]
-        diff = [(code, got[code], have[code]) for code in got.keys() & have.keys()
-                if got[code] != have[code]]
+        diff = [
+            (code, got[code], have[code])
+            for code in got.keys() & have.keys()
+            if got[code] != have[code]
+        ]
         missing = sorted(got.keys() - have.keys())
         extra = sorted(have.keys() - got.keys())
         comparison = got, have, same, sorted(diff), missing, extra
         out = io.StringIO()
-        with (patch.object(check, "_workspace", return_value=self.workspace),
-              patch.object(check, "check_book", return_value=comparison),
-              contextlib.redirect_stdout(out)):
+        with (
+            patch.object(check, "_workspace", return_value=self.workspace),
+            patch.object(check, "check_book", return_value=comparison),
+            contextlib.redirect_stdout(out),
+        ):
             status = check.main(["book", "-v"])
         return status, out.getvalue()
 
     def test_complete_directory_and_section_diagnostics(self):
         got, have = {}, {}
-        for n in range(1, 8):
-            code = f"C01/A01/N{n:02d}"
-            base = f"Content/Appendix/{n}"
+        for index in range(1, 8):
+            code = f"C01/A01/N{index:02d}"
+            base = f"Content/Appendix/{index}"
             got[code] = base + ".tex"
             have[code] = base + "/index.tex"
             self.add_tex(have[code])
-        for s in range(1, 8):
-            code = f"C01/S{s:02d}"
-            have[code] = f"Content/section{s}/index.tex"
+        for item in range(1, 8):
+            code = f"C01/S{item:02d}"
+            have[code] = f"Content/section{item}/index.tex"
             self.add_tex(have[code])
         have["C01/A02"] = check.SOURCE_ONLY_APPENDIX
 

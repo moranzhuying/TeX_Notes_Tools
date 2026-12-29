@@ -1,26 +1,27 @@
-"""Resolve a registered unit's local source and preview, without editing its book."""
-from pathlib import Path
+"""解析已登记单元的本地源文件与预览，不修改所属书籍。"""
+
 import secrets
 import sys
 import threading
+from pathlib import Path
 
-from workbench_store import Conflict, StoreError, digest
 import workbench_daily as daily
-import workbench_pdf as pdf
+import workbench_pdf as workbench_pdf
+from workbench_store import Conflict, StoreError, digest
 
-TOOLS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOOLS))
+_TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_TOOLS))
 try:
     from build_single import build_single as chapter
     from materials_check import materials_check as materials
 except ImportError:
-    # A standalone copy of progress has no sibling build or material tools.
+    # 独立的 progress 副本没有同级的构建或资料工具。
     chapter = materials = None
 
-BUILD_LOCK = threading.Lock()
+_BUILD_LOCK = threading.Lock()
 
 
-def original(store, unit):
+def _original(store, unit):
     record = store.path(unit["record"])
     name = materials.field(record, "来源PDF")
     pages = materials.field(record, "PDF 页序号")
@@ -29,8 +30,14 @@ def original(store, unit):
     result = dict(source=name, pages=pages, printed=printed, page=page, available=False)
     base = materials.default_ebook(chapter.ROOT).resolve()
     raw = Path(name)
-    if (not name or raw.is_absolute() or ".." in raw.parts or raw.suffix.lower() != ".pdf"
-            or not page or store.root != (chapter.ROOT / "Learning/LaTeXNotes").resolve()):
+    if (
+        not name
+        or raw.is_absolute()
+        or ".." in raw.parts
+        or raw.suffix.lower() != ".pdf"
+        or not page
+        or store.root != (chapter.ROOT / "Learning/LaTeXNotes").resolve()
+    ):
         return result, None
     target = (base / raw).resolve()
     if not target.is_relative_to(base) or not target.is_file():
@@ -42,9 +49,16 @@ def original(store, unit):
 def resolve(store, uid):
     unit = store._unit(uid)
     if not chapter:
-        return {"chapter": None, "reason": "独立工作台未附带编译或素材模块",
-                "source": {"images": 0, "materials": str(store.path(unit["material"]))}}, [], None
-    source, _ = original(store, unit)
+        return (
+            {
+                "chapter": None,
+                "reason": "独立工作台未附带编译或素材模块",
+                "source": {"images": 0, "materials": str(store.path(unit["material"]))},
+            },
+            [],
+            None,
+        )
+    source, _ = _original(store, unit)
     folder = store.path(unit["material"])
     source["images"] = len(list(store.path(unit["material"] + "/images").glob("*.png")))
     source["materials"] = str(folder)
@@ -55,20 +69,37 @@ def resolve(store, uid):
     except SystemExit:
         preamble, chapters = [], []
     pieces = Path(unit["tex"]).parts
-    options = [c for c in chapters if len(pieces) > 2 and pieces[:2] == ("Content", c["dir"])]
+    options = [
+        item
+        for item in chapters
+        if len(pieces) > 2 and pieces[:2] == ("Content", item["dir"])
+    ]
     target = options[0] if len(options) == 1 else None
-    result = dict(source=source, chapter=target and target["dir"], tex=unit["tex"],
-                  basis=digest(raw + b"\0" + unit["tex"].encode() + b"\0" + store.path(unit["tex"]).read_bytes()),
-                  reason="" if target else "主文件中没有唯一匹配的活动章入口，未改动接入清单。")
+    result = dict(
+        source=source,
+        chapter=target and target["dir"],
+        tex=unit["tex"],
+        basis=digest(
+            raw
+            + b"\0"
+            + unit["tex"].encode()
+            + b"\0"
+            + store.path(unit["tex"]).read_bytes()
+        ),
+        reason="" if target else "主文件中没有唯一匹配的活动章入口，未改动接入清单。",
+    )
     return result, preamble, target
 
 
-def preview(server, store, args):
+def _preview(server, store, args):
     if not chapter:
         raise StoreError("未安装章节构建工具")
-    if args["confirm"] is not True or store.root != (chapter.ROOT / "Learning/LaTeXNotes").resolve():
+    if (
+        args["confirm"] is not True
+        or store.root != (chapter.ROOT / "Learning/LaTeXNotes").resolve()
+    ):
         raise StoreError("只允许确认后为已配置工作区生成临时预览")
-    if not BUILD_LOCK.acquire(blocking=False):
+    if not _BUILD_LOCK.acquire(blocking=False):
         raise Conflict("另一个章节正在编译")
     try:
         info, preamble, target = resolve(store, args["unit"])
@@ -85,11 +116,17 @@ def preview(server, store, args):
                 raise Conflict("编译期间正文或章入口发生变化，请重新生成")
             out = Path(result["directory"])
             recorder = out / "main.fls"
-            inputs = (recorder.read_text(encoding="utf-8", errors="replace").splitlines()
-                      if recorder.is_file() else [])
+            inputs = (
+                recorder.read_text(encoding="utf-8", errors="replace").splitlines()
+                if recorder.is_file()
+                else []
+            )
             wanted = store.path(info["tex"])
-            result["included"] = any((store.book / line[6:]).resolve() == wanted
-                                     for line in inputs if line.startswith("INPUT ") and line.endswith(".tex"))
+            result["included"] = any(
+                (store.book / line[6:]).resolve() == wanted
+                for line in inputs
+                if line.startswith("INPUT ") and line.endswith(".tex")
+            )
             key = secrets.token_hex(16)
             if len(server.previews) >= 24:
                 server.previews.pop(next(iter(server.previews)))
@@ -97,7 +134,7 @@ def preview(server, store, args):
             result["preview"] = key
         return result
     finally:
-        BUILD_LOCK.release()
+        _BUILD_LOCK.release()
 
 
 def dispatch(handler, path, args):
@@ -110,13 +147,13 @@ def dispatch(handler, path, args):
         raise StoreError("写作单元参数不完整")
     store = handler.server.store(args["book"], request_read=True)
     if path == "/chapter-preview":
-        return handler.reply(200, preview(handler.server, store, args))
+        return handler.reply(200, _preview(handler.server, store, args))
     if path == "/unit-context":
         return handler.reply(200, resolve(store, args["unit"])[0])
     if path == "/original-pdf":
         if not materials:
             raise StoreError("未安装素材工具")
-        _, target = original(store, store._unit(args["unit"]))
+        _, target = _original(store, store._unit(args["unit"]))
         if target is None:
             raise StoreError("原书或页码未登记，请查看素材目录")
     else:
@@ -126,4 +163,4 @@ def dispatch(handler, path, args):
         target = item[2]
         if target.resolve() != target or not target.is_file():
             raise StoreError("构建产物不可用")
-    return pdf.serve_path(handler, target)
+    return workbench_pdf.serve_path(handler, target)

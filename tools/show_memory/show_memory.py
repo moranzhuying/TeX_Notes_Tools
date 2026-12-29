@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-show_memory.py — 查看工作记录
+"""show_memory.py — 查看工作记录。
 
 工作区里的 `.workbuddy/memory/` 存着按日期归档的工作日志和一份长期记忆
-（`MEMORY.md`）。这些记录平时不看，但「上次改到哪儿了」「为什么当初这么定」
+（`MEMORY.md`）。这些记录平时不看，但「上次改到哪儿了」
+「为什么当初这么定」
 往往只能从这里找。
 
     python show_memory.py                # 列出所有记录（按日期倒序）
@@ -15,25 +14,30 @@ show_memory.py — 查看工作记录
 
 只读。
 """
+
 import sys
 from pathlib import Path
 
-TOOL_DIR = Path(__file__).resolve().parent        # <程序目录>/tools/show_memory/
-TOOLS_DIR = TOOL_DIR.parent                       # <程序目录>/tools/
+_TOOL_DIR = Path(__file__).resolve().parent  # <程序目录>/tools/show_memory/
+_TOOLS_DIR = _TOOL_DIR.parent  # <程序目录>/tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app_paths import workspace as _workspace  # noqa: E402 —— 路径见 app_paths
 
-WORKSPACE = _workspace()                         # 工作区根
-MEM_DIR = WORKSPACE / ".workbuddy" / "memory"
+_WORKSPACE = _workspace()  # 工作区根
+_MEM_DIR = _WORKSPACE / ".workbuddy" / "memory"
 
 
-def entries():
-    if not MEM_DIR.is_dir():
+def _entries():
+    if not _MEM_DIR.is_dir():
         return []
-    return sorted((p for p in MEM_DIR.glob("*.md")), key=lambda p: p.name, reverse=True)
+    return sorted(
+        (path for path in _MEM_DIR.glob("*.md")),
+        key=lambda path: path.name,
+        reverse=True,
+    )
 
 
-def show(path, limit=None):
+def _show(path, limit=None):
     print("=" * 62)
     print(f"  {path.name}    （{path.stat().st_size} 字节）")
     print("=" * 62)
@@ -55,53 +59,56 @@ def main():
         pass
 
     argv = sys.argv[1:]
-    items = entries()
+    items = _entries()
 
     if not items:
-        print(f"✗ 未找到记录目录：{MEM_DIR}")
+        print(f"× 未找到记录目录：{_MEM_DIR}")
         return 1
 
     if "--list" in argv:
-        for p in items:
-            print(f"  {p.name}")
+        for item in items:
+            print(f"  {item.name}")
         return 0
 
     if not argv:
-        print(f"记录目录：{MEM_DIR}\n")
-        for i, p in enumerate(items, 1):
-            print(f"  {i:>2}. {p.name:<18} {p.stat().st_size:>7} 字节")
-        print("\n用法：python show_memory.py <日期|编号|MEMORY>  |  --last N  |  --list")
+        print(f"记录目录：{_MEM_DIR}\n")
+        for i, item in enumerate(items, 1):
+            print(f"  {i:>2}. {item.name:<18} {item.stat().st_size:>7} 字节")
+        print(
+            "\n用法：python show_memory.py <日期|编号|MEMORY>  |  --last N  |  --list"
+        )
         return 0
 
     if "--last" in argv:
         i = argv.index("--last")
-        n = int(argv[i + 1]) if i + 1 < len(argv) and argv[i + 1].isdigit() else 1
-        # 只取按日期归档的记录：MEMORY.md 没有日期，不该占用 --last 的名额
+        value = int(argv[i + 1]) if i + 1 < len(argv) and argv[i + 1].isdigit() else 1
+        # 只取按日期归档的记录：MEMORY.md 没有日期，不该占用 --last
+        # 的名额
         # （否则 --last 3 只会显示 2 天）。
-        dated = [p for p in items if p.stem.upper() != "MEMORY"]
-        for p in dated[:n]:
-            show(p)
+        dated = [item for item in items if item.stem.upper() != "MEMORY"]
+        for item in dated[:value]:
+            _show(item)
         return 0
 
     key = argv[0]
     if key.upper() == "MEMORY":
-        for p in items:
-            if p.stem.upper() == "MEMORY":
-                show(p)
+        for item in items:
+            if item.stem.upper() == "MEMORY":
+                _show(item)
                 return 0
-        print("✗ 未找到 MEMORY.md")
+        print("× 未找到 MEMORY.md")
         return 1
 
-    for p in items:
-        if p.stem == key or p.name == key:
-            show(p)
+    for item in items:
+        if item.stem == key or item.name == key:
+            _show(item)
             return 0
 
     if key.isdigit() and 1 <= int(key) <= len(items):
-        show(items[int(key) - 1])
+        _show(items[int(key) - 1])
         return 0
 
-    print(f"✗ 没有匹配的记录：{key}")
+    print(f"× 没有匹配的记录：{key}")
     print("   可用：--list 查看全部，或直接给日期（如 2026-09-24）")
     return 1
 

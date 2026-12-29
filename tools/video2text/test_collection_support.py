@@ -3,13 +3,13 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 import zipfile
+from pathlib import Path
+from unittest import mock
 
-import collection_support as cs
+import collection_support as collection_support
 
 
 class CollectionTests(unittest.TestCase):
@@ -18,30 +18,47 @@ class CollectionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.a, self.b = "BVabc-cid-1", "BVabc-cid-2"
-        self.state = {"version": 1, "collections": {"c": {"title": "课程", "episode_ids": [self.a, self.b],
-                                                              "selected_ids": [self.a, self.b]}}, "episodes": {}}
+        self.state = {
+            "version": 1,
+            "collections": {
+                "c": {
+                    "title": "课程",
+                    "episode_ids": [self.a, self.b],
+                    "selected_ids": [self.a, self.b],
+                }
+            },
+            "episodes": {},
+        }
         for key in (self.a, self.b):
             path = self.root / "episodes" / key / "transcript.txt"
             path.parent.mkdir(parents=True)
             data = ("内容 " + key).encode()
             path.write_bytes(data)
-            self.state["episodes"][key] = {"title": "同名", "status": "success", "part": 1,
-                                           "path": path.relative_to(self.root).as_posix(),
-                                           "sha256": hashlib.sha256(data).hexdigest()}
+            self.state["episodes"][key] = {
+                "title": "同名",
+                "status": "success",
+                "part": 1,
+                "path": path.relative_to(self.root).as_posix(),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
         self.save()
 
     def save(self):
-        (self.root / cs._MANIFEST).write_text(json.dumps(self.state), encoding="utf-8")
+        (self.root / collection_support._MANIFEST).write_text(
+            json.dumps(self.state), encoding="utf-8"
+        )
 
     def export(self):
         self.save()
-        return cs.export_collection(self.root, "c", self.root)
+        return collection_support.export_collection(self.root, "c", self.root)
 
     def test_complete_and_numbered_same_titles(self):
         result = self.export()
         self.assertTrue(result["complete"])
         with zipfile.ZipFile(result["path"]) as archive:
-            self.assertEqual(archive.namelist(), ["0001 同名.txt", "0002 同名.txt", "index.txt"])
+            self.assertEqual(
+                archive.namelist(), ["0001 同名.txt", "0002 同名.txt", "index.txt"]
+            )
             self.assertIn("BVabc p=1", archive.read("index.txt").decode())
 
     def test_selected_order_not_history(self):
@@ -74,7 +91,9 @@ class CollectionTests(unittest.TestCase):
             self.assertIn("不完整", archive.read("index.txt").decode())
 
     def test_modified_hash(self):
-        (self.root / self.state["episodes"][self.a]["path"]).write_text("破坏", encoding="utf-8")
+        (self.root / self.state["episodes"][self.a]["path"]).write_text(
+            "破坏", encoding="utf-8"
+        )
         self.assertEqual(self.export()["failed"], 1)
 
     def test_hash_missing(self):
@@ -87,18 +106,31 @@ class CollectionTests(unittest.TestCase):
 
     def test_failed_pending_list_and_secret_omission(self):
         for key, status in ((self.a, "failed"), (self.b, "pending")):
-            self.state["episodes"][key].update(status=status, error="token=secret", url="https://invalid/?key=secret")
-        self.assertEqual(cs.failed_episode_ids(self.state, "c"), [self.a, self.b])
+            self.state["episodes"][key].update(
+                status=status, error="token=secret", url="https://invalid/?key=secret"
+            )
+        self.assertEqual(
+            collection_support.failed_episode_ids(self.state, "c"), [self.a, self.b]
+        )
         result = self.export()
         with zipfile.ZipFile(result["path"]) as archive:
-            self.assertNotIn("secret", archive.read("failed.txt").decode() + archive.read("index.txt").decode())
+            self.assertNotIn(
+                "secret",
+                archive.read("failed.txt").decode()
+                + archive.read("index.txt").decode(),
+            )
 
     def test_unknown_episode(self):
         self.state["collections"]["c"]["selected_ids"] = ["missing"]
         self.assertEqual(self.export()["failed_ids"], ["missing"])
 
     def test_traversal_rejected(self):
-        for path in ("../secret.txt", "C:/secret.txt", "episodes/../../secret.txt", "episodes\\secret.txt"):
+        for path in (
+            "../secret.txt",
+            "C:/secret.txt",
+            "episodes/../../secret.txt",
+            "episodes\\secret.txt",
+        ):
             with self.subTest(path=path):
                 self.state["episodes"][self.a]["path"] = path
                 self.assertEqual(self.export()["failed"], 1)
@@ -109,7 +141,12 @@ class CollectionTests(unittest.TestCase):
         result = self.export()
         self.assertEqual(Path(result["path"]).name, "_CON.zip")
         with zipfile.ZipFile(result["path"]) as archive:
-            self.assertTrue(all("/" not in name and "\\" not in name and ":" not in name for name in archive.namelist()))
+            self.assertTrue(
+                all(
+                    "/" not in name and "\\" not in name and ":" not in name
+                    for name in archive.namelist()
+                )
+            )
 
     def test_symlink_escape(self):
         target = self.root / self.state["episodes"][self.a]["path"]
@@ -130,7 +167,7 @@ class CollectionTests(unittest.TestCase):
         path = self.root / "keep.zip"
         path.write_bytes(b"keep")
         with self.assertRaises(FileExistsError):
-            cs.export_collection(self.root, "c", path)
+            collection_support.export_collection(self.root, "c", path)
         self.assertEqual(path.read_bytes(), b"keep")
 
     def test_directory_export_collision(self):
@@ -139,28 +176,30 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(Path(first["path"]).is_file())
 
     def test_readonly_index(self):
-        manifest = self.root / cs._MANIFEST
+        manifest = self.root / collection_support._MANIFEST
         before = manifest.read_bytes()
-        items = cs.list_collections(self.root)
+        items = collection_support.list_collections(self.root)
         self.assertEqual(items[0]["success"], 2)
         self.assertNotIn("data", items[0]["episodes"][0])
-        self.assertEqual(items[0]["episodes"][0]["path"], f"episodes/{self.a}/transcript.txt")
+        self.assertEqual(
+            items[0]["episodes"][0]["path"], f"episodes/{self.a}/transcript.txt"
+        )
         self.assertEqual(manifest.read_bytes(), before)
 
     def test_missing_manifest(self):
-        (self.root / cs._MANIFEST).unlink()
-        self.assertEqual(cs.list_collections(self.root), [])
+        (self.root / collection_support._MANIFEST).unlink()
+        self.assertEqual(collection_support.list_collections(self.root), [])
 
     def test_broken_manifest(self):
-        (self.root / cs._MANIFEST).write_text("{", encoding="utf-8")
+        (self.root / collection_support._MANIFEST).write_text("{", encoding="utf-8")
         with self.assertRaises(ValueError):
-            cs.list_collections(self.root)
+            collection_support.list_collections(self.root)
 
     def test_invalid_selection(self):
         self.state["collections"]["c"]["selected_ids"] = [self.a, self.a]
         self.save()
         with self.assertRaises(ValueError):
-            cs.list_collections(self.root)
+            collection_support.list_collections(self.root)
 
     def test_unknown_part_legacy_metadata(self):
         del self.state["episodes"][self.a]["part"]
@@ -169,19 +208,19 @@ class CollectionTests(unittest.TestCase):
             self.assertIn("BVabc p=未知 cid=1", archive.read("index.txt").decode())
 
     def test_no_lock(self):
-        self.assertEqual(cs.inspect_lock(self.root)["status"], "absent")
+        self.assertEqual(collection_support.inspect_lock(self.root)["status"], "absent")
 
     def test_live_lock_is_not_changed(self):
-        lock = self.root / cs._LOCK
+        lock = self.root / collection_support._LOCK
         lock.write_text(str(os.getpid()), encoding="ascii")
-        self.assertTrue(cs.inspect_lock(self.root)["alive"])
+        self.assertTrue(collection_support.inspect_lock(self.root)["alive"])
         self.assertTrue(lock.exists())
 
     def test_unknown_lock_is_not_removed(self):
-        lock = self.root / cs._LOCK
+        lock = self.root / collection_support._LOCK
         for text in ("bad", "0", "-1", "999999999999999999", "{}"):
             lock.write_text(text, encoding="ascii")
-            result = cs.inspect_lock(self.root)
+            result = collection_support.inspect_lock(self.root)
             self.assertEqual(result["status"], "unknown")
             self.assertFalse(result["can_remove"])
             self.assertEqual(lock.read_text(), text)
@@ -193,22 +232,33 @@ class CollectionTests(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text(text, encoding="ascii")
             paths.append(path)
-        with mock.patch.object(cs, "_pid_alive", return_value=False):
-            result = cs.inspect_lock(self.root)
+        with mock.patch.object(collection_support, "_pid_alive", return_value=False):
+            result = collection_support.inspect_lock(self.root)
         self.assertEqual(result["status"], "absent")
-        self.assertEqual([item["status"] for item in result["audio_locks"]], ["dead", "unknown"])
+        self.assertEqual(
+            [item["status"] for item in result["audio_locks"]], ["dead", "unknown"]
+        )
         self.assertEqual(result["audio_locks"][0]["pid"], 123)
         self.assertTrue(all(not item["can_remove"] for item in result["audio_locks"]))
         self.assertTrue(all(path.exists() for path in paths))
 
     def test_audio_lock_fixed_depth_only(self):
-        path = self.root / "episodes" / self.a / ".audio-cache" / "hash" / "deeper" / ".lock"
+        path = (
+            self.root
+            / "episodes"
+            / self.a
+            / ".audio-cache"
+            / "hash"
+            / "deeper"
+            / ".lock"
+        )
         path.parent.mkdir(parents=True)
         path.write_text("123", encoding="ascii")
-        self.assertEqual(cs.inspect_lock(self.root)["audio_locks"], [])
+        self.assertEqual(collection_support.inspect_lock(self.root)["audio_locks"], [])
 
     def test_audio_lock_reparse_directory_not_followed(self):
         from types import SimpleNamespace
+
         cache = self.root / "episodes" / self.a / ".audio-cache"
         lock = cache / "hash" / ".lock"
         lock.parent.mkdir(parents=True)
@@ -222,11 +272,14 @@ class CollectionTests(unittest.TestCase):
             return info
 
         with mock.patch.object(Path, "lstat", lstat):
-            self.assertEqual(cs.inspect_lock(self.root)["audio_locks"], [])
+            self.assertEqual(
+                collection_support.inspect_lock(self.root)["audio_locks"], []
+            )
         self.assertTrue(lock.exists())
 
     def test_audio_lock_symbolic_directory_not_followed(self):
         from types import SimpleNamespace
+
         cache = self.root / "episodes" / self.a / ".audio-cache"
         lock = cache / "hash" / ".lock"
         lock.parent.mkdir(parents=True)
@@ -240,14 +293,19 @@ class CollectionTests(unittest.TestCase):
             return info
 
         with mock.patch.object(Path, "lstat", lstat):
-            self.assertEqual(cs.inspect_lock(self.root)["audio_locks"], [])
+            self.assertEqual(
+                collection_support.inspect_lock(self.root)["audio_locks"], []
+            )
 
     def test_pid_reuse_after_reboot_treated_as_dead(self):
-        lock = self.root / cs._LOCK
+        lock = self.root / collection_support._LOCK
         lock.write_text("123", encoding="ascii")
-        with mock.patch.object(cs, "_pid_alive", return_value=True), \
-                mock.patch.object(cs, "_pid_created", return_value=lock.stat().st_mtime + 3600):
-            result = cs.inspect_lock(self.root)
+        with mock.patch.object(
+            collection_support, "_pid_alive", return_value=True
+        ), mock.patch.object(
+            collection_support, "_pid_created", return_value=lock.stat().st_mtime + 3600
+        ):
+            result = collection_support.inspect_lock(self.root)
         self.assertFalse(result["alive"])
         self.assertEqual(result["status"], "dead")
         self.assertIn("复用", result["note"])
@@ -255,20 +313,25 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(lock.exists())
 
     def test_owner_started_before_lock_write_stays_alive(self):
-        lock = self.root / cs._LOCK
+        lock = self.root / collection_support._LOCK
         lock.write_text("123", encoding="ascii")
-        with mock.patch.object(cs, "_pid_alive", return_value=True), \
-                mock.patch.object(cs, "_pid_created", return_value=lock.stat().st_mtime - 5):
-            result = cs.inspect_lock(self.root)
+        with mock.patch.object(
+            collection_support, "_pid_alive", return_value=True
+        ), mock.patch.object(
+            collection_support, "_pid_created", return_value=lock.stat().st_mtime - 5
+        ):
+            result = collection_support.inspect_lock(self.root)
         self.assertTrue(result["alive"])
         self.assertEqual(result["status"], "alive")
 
     def test_dead_and_permission_unknown_lock(self):
-        lock = self.root / cs._LOCK
+        lock = self.root / collection_support._LOCK
         lock.write_text("123", encoding="ascii")
         for alive, status in ((False, "dead"), (None, "unknown")):
-            with mock.patch.object(cs, "_pid_alive", return_value=alive):
-                result = cs.inspect_lock(self.root)
+            with mock.patch.object(
+                collection_support, "_pid_alive", return_value=alive
+            ):
+                result = collection_support.inspect_lock(self.root)
             self.assertEqual(result["status"], status)
             self.assertTrue(lock.exists())
 

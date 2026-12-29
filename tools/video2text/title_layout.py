@@ -3,11 +3,10 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import tempfile
-
+from pathlib import Path
 
 _MANIFEST = ".video2text-manifest.json"
 _INDEX = ".title-layout.json"
@@ -65,7 +64,9 @@ def _unique_names(titles, extensions=""):
 
 
 def _atomic_bytes(path, data):
-    fd, temporary = tempfile.mkstemp(prefix=".title-layout-", suffix=".tmp", dir=path.parent)
+    fd, temporary = tempfile.mkstemp(
+        prefix=".title-layout-", suffix=".tmp", dir=path.parent
+    )
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
@@ -82,35 +83,58 @@ def _load_index(root):
     if not path.exists() and not path.is_symlink():
         return {"version": 1, "directories": {}, "history": {}, "files": {}}
     state = _read_json(path)
-    if (not isinstance(state, dict) or type(state.get("version")) is not int
-            or state["version"] != 1 or not isinstance(state.get("directories"), dict)
-            or not isinstance(state.get("files"), dict)):
+    if (
+        not isinstance(state, dict)
+        or type(state.get("version")) is not int
+        or state["version"] != 1
+        or not isinstance(state.get("directories"), dict)
+        or not isinstance(state.get("files"), dict)
+    ):
         raise ValueError("标题视图索引结构损坏")
     history = state.setdefault("history", {})
     if not isinstance(history, dict):
         raise ValueError("标题视图历史索引损坏")
     for cid, names in history.items():
-        if (not isinstance(cid, str) or not isinstance(names, list)
-                or any(not isinstance(name, str) or name in ("", ".", "..")
-                       or name != _name(name, name) for name in names)):
+        if (
+            not isinstance(cid, str)
+            or not isinstance(names, list)
+            or any(
+                not isinstance(name, str)
+                or name in ("", ".", "..")
+                or name != _name(name, name)
+                for name in names
+            )
+        ):
             raise ValueError("标题视图历史目录索引损坏")
     for cid, name in state["directories"].items():
-        if (not isinstance(cid, str) or not isinstance(name, str)
-                or name in ("", ".", "..") or name != _name(name, name)):
+        if (
+            not isinstance(cid, str)
+            or not isinstance(name, str)
+            or name in ("", ".", "..")
+            or name != _name(name, name)
+        ):
             raise ValueError("标题视图目录索引损坏")
     for relative, entry in state["files"].items():
-        if (not isinstance(relative, str) or len(relative.split("/")) != 2
-                or relative.split("/")[0] in ("", ".", "..")
-                or relative.split("/")[0] != _name(relative.split("/")[0], "目录")
-                or not relative.endswith(".txt") or not relative.split("/")[1][:-4]
-                or relative.split("/")[1][:-4] != _name(relative.split("/")[1][:-4], "文件")
-                or not isinstance(entry, dict)
-                or not isinstance(entry.get("episode_id"), str)
-                or not isinstance(entry.get("sha256"), str)
-                or not _HASH.fullmatch(entry["sha256"])
-                or (entry.get("previous_sha256") is not None
-                    and (not isinstance(entry["previous_sha256"], str)
-                         or not _HASH.fullmatch(entry["previous_sha256"])))):
+        if (
+            not isinstance(relative, str)
+            or len(relative.split("/")) != 2
+            or relative.split("/")[0] in ("", ".", "..")
+            or relative.split("/")[0] != _name(relative.split("/")[0], "目录")
+            or not relative.endswith(".txt")
+            or not relative.split("/")[1][:-4]
+            or relative.split("/")[1][:-4] != _name(relative.split("/")[1][:-4], "文件")
+            or not isinstance(entry, dict)
+            or not isinstance(entry.get("episode_id"), str)
+            or not isinstance(entry.get("sha256"), str)
+            or not _HASH.fullmatch(entry["sha256"])
+            or (
+                entry.get("previous_sha256") is not None
+                and (
+                    not isinstance(entry["previous_sha256"], str)
+                    or not _HASH.fullmatch(entry["previous_sha256"])
+                )
+            )
+        ):
             raise ValueError("标题视图文件索引损坏")
     return state
 
@@ -140,8 +164,14 @@ def _verified_items(root, state, selected):
         if not data or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("集转写产物为空或 SHA256 不匹配")
         header = data[:8192].decode("utf-8-sig", errors="replace")
-        title = next((line[len("# 标题："):].strip() for line in header.splitlines()[:8]
-                      if line.startswith("# 标题：") and line[len("# 标题："):].strip()), None)
+        title = next(
+            (
+                line[len("# 标题：") :].strip()
+                for line in header.splitlines()[:8]
+                if line.startswith("# 标题：") and line[len("# 标题：") :].strip()
+            ),
+            None,
+        )
         verified[key] = (title or entry.get("title"), data, digest)
     return verified, failed
 
@@ -151,8 +181,10 @@ def _name_claimed_elsewhere(index, collection_id, name):
     for other, names in index["history"].items():
         if other != collection_id and name in names:
             return True
-    return any(other != collection_id and other_name == name
-               for other, other_name in index["directories"].items())
+    return any(
+        other != collection_id and other_name == name
+        for other, other_name in index["directories"].items()
+    )
 
 
 def _check_destination(root, directory, plans, index, collection_id):
@@ -168,9 +200,12 @@ def _check_destination(root, directory, plans, index, collection_id):
         if found.name != directory:
             raise FileExistsError(f"未登记或大小写冲突的标题目录：{found}")
         history = index["history"].get(collection_id, [])
-        if old != directory and (found.name not in history
-                                 or _name_claimed_elsewhere(index, collection_id, found.name)):
-            # 标题改回旧名时，旧目录还在盘上；只有确属本合集的历史目录才允许复用
+        if old != directory and (
+            found.name not in history
+            or _name_claimed_elsewhere(index, collection_id, found.name)
+        ):
+            # 标题改回旧名时，旧目录还在盘上；
+            # 只有确属本合集的历史目录才允许复用
             raise FileExistsError(f"未登记或大小写冲突的标题目录：{found}")
         _plain(found, directory=True)
     elif old == directory:
@@ -190,8 +225,11 @@ def _check_destination(root, directory, plans, index, collection_id):
             continue
         relative = directory + "/" + filename
         managed = index["files"].get(relative)
-        if (prior.name != filename or not isinstance(managed, dict)
-                or managed["episode_id"] != key):
+        if (
+            prior.name != filename
+            or not isinstance(managed, dict)
+            or managed["episode_id"] != key
+        ):
             raise FileExistsError(f"未登记或大小写冲突的转写文件：{prior}")
         _plain(prior)
         actual = hashlib.sha256(prior.read_bytes()).hexdigest()
@@ -199,7 +237,9 @@ def _check_destination(root, directory, plans, index, collection_id):
             raise ValueError(f"已登记转写文件被外部修改：{prior}")
 
 
-def materialize_collection(root, collection_id, *, overwrite_managed=True, lock_held=False):
+def materialize_collection(
+    root, collection_id, *, overwrite_managed=True, lock_held=False
+):
     """写入标题视图；状态失败的集跳过，损坏的成功集使操作整体失败。"""
     root = Path(root)
     if not _plain(root, directory=True):
@@ -216,18 +256,28 @@ def materialize_collection(root, collection_id, *, overwrite_managed=True, lock_
             with os.fdopen(descriptor, "w", encoding="ascii") as stream:
                 stream.write(str(os.getpid()))
         state = _read_json(root / _MANIFEST)
-        if (not isinstance(state, dict) or type(state.get("version")) is not int
-                or state["version"] != 1 or not isinstance(state.get("collections"), dict)
-                or not isinstance(state.get("episodes"), dict)):
+        if (
+            not isinstance(state, dict)
+            or type(state.get("version")) is not int
+            or state["version"] != 1
+            or not isinstance(state.get("collections"), dict)
+            or not isinstance(state.get("episodes"), dict)
+        ):
             raise ValueError("manifest 结构损坏")
         collections = state["collections"]
-        if collection_id not in collections or not isinstance(collections[collection_id], dict):
+        if collection_id not in collections or not isinstance(
+            collections[collection_id], dict
+        ):
             raise ValueError("合集不存在或结构损坏")
         for collection in collections.values():
-            if not isinstance(collection, dict) or not isinstance(collection.get("selected_ids"), list):
+            if not isinstance(collection, dict) or not isinstance(
+                collection.get("selected_ids"), list
+            ):
                 raise ValueError("合集选择列表损坏")
             selected = collection["selected_ids"]
-            if any(not isinstance(key, str) for key in selected) or len(set(selected)) != len(selected):
+            if any(not isinstance(key, str) for key in selected) or len(
+                set(selected)
+            ) != len(selected):
                 raise ValueError("合集选择列表含非法或重复 ID")
         index = _load_index(root)
         for name in index["directories"].values():
@@ -245,25 +295,49 @@ def materialize_collection(root, collection_id, *, overwrite_managed=True, lock_
                     actual = hashlib.sha256(target.read_bytes()).hexdigest()
                     if actual not in (record["sha256"], record.get("previous_sha256")):
                         raise ValueError(f"已登记转写文件被外部修改：{target}")
-        directories = _unique_names({key: collection.get("title") for key, collection in collections.items()})
+        directories = _unique_names(
+            {key: collection.get("title") for key, collection in collections.items()}
+        )
         if len({name.casefold() for name in directories.values()}) != len(directories):
             raise ValueError("合集目录名称碰撞")
         directory = directories[collection_id]
         selected = collections[collection_id]["selected_ids"]
         verified, failed = _verified_items(root, state, selected)
-        filenames = _unique_names({key: (verified[key][0] if key in verified else state["episodes"][key].get("title"))
-                                   for key in selected}, ".txt")
+        filenames = _unique_names(
+            {
+                key: (
+                    verified[key][0]
+                    if key in verified
+                    else state["episodes"][key].get("title")
+                )
+                for key in selected
+            },
+            ".txt",
+        )
         width = max(2, len(str(len(selected))))
-        plans = [((filenames[key] if len(selected) == 1 else
-                   f"{number:0{width}d} {filenames[key][:-4][:95 - width].rstrip(' .')}.txt"),
-                  key, verified[key][1], verified[key][2])
-                 for number, key in enumerate(selected, 1) if key in verified]
+        plans = [
+            (
+                (
+                    filenames[key]
+                    if len(selected) == 1
+                    else f"{number:0{width}d} {filenames[key][:-4][:95 - width].rstrip(' .')}.txt"
+                ),
+                key,
+                verified[key][1],
+                verified[key][2],
+            )
+            for number, key in enumerate(selected, 1)
+            if key in verified
+        ]
         _check_destination(root, directory, plans, index, collection_id)
         target_dir = root / directory
         if not overwrite_managed:
             for filename, _, _, digest in plans:
                 target = target_dir / filename
-                if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                if (
+                    target.exists()
+                    and hashlib.sha256(target.read_bytes()).hexdigest() != digest
+                ):
                     raise FileExistsError(f"不允许更新已登记文件：{target}")
         if not target_dir.exists():
             target_dir.mkdir()
@@ -278,25 +352,46 @@ def materialize_collection(root, collection_id, *, overwrite_managed=True, lock_
             target = target_dir / filename
             relative = directory + "/" + filename
             previous = index["files"].get(relative)
-            actual = hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None
+            actual = (
+                hashlib.sha256(target.read_bytes()).hexdigest()
+                if target.exists()
+                else None
+            )
             if actual == digest:
                 skipped += 1
             else:
                 index["files"][relative] = {"episode_id": key, "sha256": digest}
                 if actual is not None:
                     index["files"][relative]["previous_sha256"] = previous["sha256"]
-                _atomic_bytes(root / _INDEX, (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+                _atomic_bytes(
+                    root / _INDEX,
+                    (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode(
+                        "utf-8"
+                    ),
+                )
                 _atomic_bytes(target, data)
                 written += 1
             index["files"][relative] = {"episode_id": key, "sha256": digest}
         index["directories"][collection_id] = directory
-        _atomic_bytes(root / _INDEX, (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        _atomic_bytes(
+            root / _INDEX,
+            (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+        )
         current = {directory + "/" + filename for filename, _, _, _ in plans}
         owned = set(index["history"].get(collection_id, [])) | {directory}
-        stale = sorted(relative for relative in index["files"]
-                       if relative not in current and relative.split("/")[0] in owned)
-        return {"directory": str(target_dir), "written": written, "skipped": skipped,
-                "failed": len(failed), "failed_ids": failed, "stale": stale}
+        stale = sorted(
+            relative
+            for relative in index["files"]
+            if relative not in current and relative.split("/")[0] in owned
+        )
+        return {
+            "directory": str(target_dir),
+            "written": written,
+            "skipped": skipped,
+            "failed": len(failed),
+            "failed_ids": failed,
+            "stale": stale,
+        }
     finally:
         if acquired:
             lock.unlink()
