@@ -675,6 +675,7 @@ def _active_text_files(root: Path) -> list[Path]:
         ".workbuddy/prompts",
         ".workbuddy/tools",
         "WorkingTools/tools",
+        "WorkingTools/src",
     ):
         base = root / sub
         if not base.is_dir():
@@ -704,8 +705,8 @@ def _check_encoding(root: Path, rep: _Report) -> None:
                 bad.append(f"{rel}（.bat 需 ASCII 与 CRLF）")
             continue
         if path.suffix.lower() == ".cmd":
-            if not data.isascii():
-                bad.append(f"{rel}（.cmd 需 ASCII）")
+            if not data.isascii() or b"\r\n" in data:
+                bad.append(f"{rel}（.cmd 需 ASCII 与 LF）")
             continue
         if data.startswith(b"\xef\xbb\xbf"):
             bad.append(f"{rel}（BOM）")
@@ -1097,6 +1098,14 @@ def _self_test() -> int:
                 (record / ".workbuddy/tools/bad.cmd").write_bytes(
                     "echo 中文\r\n".encode("utf-8")
                 ),
+            ),
+            "encoding",
+        )
+        inject(
+            "bat 脚本带 LF",
+            lambda record: (
+                (record / ".workbuddy/tools").mkdir(parents=True, exist_ok=True),
+                (record / ".workbuddy/tools/good.bat").write_bytes(b"@echo off\necho ok\n"),
             ),
             "encoding",
         )
