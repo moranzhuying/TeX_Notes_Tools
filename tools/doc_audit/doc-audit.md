@@ -23,6 +23,8 @@ python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py
 | `template_docs` | 五套 LaTeX 模板的现行文档 | 核对本地链接与锚点、配置与入口、Python 参数、旧写法、术语与示例、变更记录 |
 | `encoding` | 根文档、`.workbuddy/` 活文档与工具脚本、`WorkingTools/tools/` 与 `WorkingTools/src/` 文本文件 | UTF-8 无 BOM、LF；`.bat` 用 ASCII 与 CRLF，`.cmd` 用 ASCII 与 LF |
 | `naming` | 两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs | REF 与检查点前缀固定，目录与文档 kebab-case，脚本 snake_case |
+| `report_style` | `outputs/` 下标题含审计报告、复核报告、复验报告、推广结果报告且不含「历史」的 Markdown | H1 后前 6 行内有引用块元信息且含「日期」「状态」；必备五节齐全，出现 REF 标准节时按标准序排列；标题含「审计报告」且非复核报告时，`发现与处置` 内有 `编号 \| 级别 \| 发现与证据 \| 处置与验收 \| 状态` 表头 |
+| `agents_commands` | `AGENTS.md` 的 `## 常用命令` 三列表 | 命令中的相对脚本路径存在，裸 `commit.py` 覆盖各笔记仓库；命令与预期提及的选项见于脚本源码，预期中的路径前缀与结果标记能在脚本源码或同目录文档中查到；无该节或表时跳过 |
 
 退出码：无 `FAIL` 为 0，否则为 1；`WARN` 不影响退出码。
 
@@ -37,6 +39,7 @@ python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py
 5. 每日日志 `.workbuddy/memory/*.md` 不扫描，历史引用失效属预期。
 6. `REF-checkpoint-rename.md` 整份豁免；含「替代、并入、合并、已删、旧名、改名、归档、不是、旧版、不存在」的句子豁免。
 7. `Learning/LaTeXNotes/<Book>/...`、`{a,b}.py`、`YYYY-MM-DD.md` 属写法示例，不当引用。
+8. `report_style` 扫描 `outputs/**/*.md`，排除 `skill-comparison/`、`书签方案/` 与 `workbench_*` 目录；标题含「历史」的报告不纳入。`agents_commands` 只做静态核对，不执行编译或提交命令。
 
 ## 模板专项检查
 

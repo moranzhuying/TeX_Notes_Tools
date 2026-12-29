@@ -8,6 +8,7 @@
 
 - `doc_audit` 新增编码检查（UTF-8 无 BOM、LF，`.bat` ASCII+CRLF）与命名检查（两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs）；编码检查覆盖 `src` 的 `.bat`/`.cmd`（`.cmd` ASCII+LF），命名检查覆盖既有范围
 - README 工具索引补 `workspace_view.py`（工作区总览），补充工作台第二个需 Node/jsdom 的回归测试说明
+- 新增报告体例与常用命令检查
 
 ### 变更
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """doc_audit.py — 文档层体检。
 
-把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。十三项：
+把 2026-11-27 文档整理时用的判据固化成可重复运行的检查。十五项：
 
 1. `spec_copy` `项目规范.md` 与 `.workbuddy/refs/REF-spec.md`
    是否同一份（sha256）。
@@ -27,6 +27,10 @@
 11. `template_docs` 五套 LaTeX 模板的现行链接、入口、命令和文档格式。
 12. `encoding` 活文档与工具脚本是否为 UTF-8 无 BOM、LF。
 13. `naming` 两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs 命名。
+14. `report_style` `outputs/` 审计、复核等报告的体例：H1 后元信息、
+    必备节与标准节序、审计报告发现与处置五列表头。
+15. `agents_commands` `AGENTS.md` 常用命令表：脚本路径存在、裸
+    `commit.py` 覆盖各笔记仓库、选项与预期标记可核。
 
 口径（来自本仓库三次修检查器的教训）：
   · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`；
@@ -91,6 +95,38 @@ _PENDING_OK = ("未检查", "无")
 _PENDING_PREFIX = ("待核对：", "已裁决：")
 _PROOF_OK = ("未检查", "（无）", "已复核")
 _PROOF_PREFIX = ("待补：", "已回填：")
+_REPORT_TITLE = re.compile(r"^# .*(审计报告|复核报告|复验报告|推广结果报告)")
+_REPORT_SKIP_DIRS = {"skill-comparison", "书签方案"}
+_REPORT_REQUIRED = ("摘要", "范围与方法", "发现与处置", "验证与结论", "证据索引")
+_REPORT_ORDER = (
+    "摘要",
+    "范围与方法",
+    "风险分级",
+    "发现与处置",
+    "解决方案",
+    "验证与结论",
+    "证据索引",
+)
+_REPORT_TABLE = ["编号", "级别", "发现与证据", "处置与验收", "状态"]
+_CMD_HEADER = ["用途", "命令", "预期"]
+_PY_FLAGS = {
+    "-X",
+    "-B",
+    "-E",
+    "-I",
+    "-O",
+    "-OO",
+    "-u",
+    "-v",
+    "-W",
+    "-q",
+    "-b",
+    "-d",
+    "-i",
+    "-P",
+    "-s",
+    "-S",
+}
 
 
 class _Report:
@@ -567,7 +603,48 @@ def _build_fixture(root: Path) -> None:
     (root / "项目规范.md").write_bytes(spec.encode("utf-8"))
     (root / ".workbuddy/refs/REF-spec.md").write_bytes(spec.encode("utf-8"))
     (root / ".workbuddy/memory/MEMORY.md").write_text("短记忆", encoding="utf-8")
-    (root / "AGENTS.md").write_text("规则", encoding="utf-8")
+    (root / "AGENTS.md").write_text(
+        "# fixture\n\n## 常用命令\n\n"
+        "| 用途 | 命令 | 预期 |\n"
+        "|---|---|---|\n"
+        "| 工具 | `python -X utf8 WorkingTools/tools/demo/demo.py --alpha` "
+        "| 输出 `结论：通过` |\n"
+        "| 提交 | `python -X utf8 commit.py -y` | 不合规直接拒绝 |\n\n"
+        "## 硬规则\n\n- 无\n",
+        encoding="utf-8",
+        newline="",
+    )
+    (root / "WorkingTools/tools/demo").mkdir(parents=True, exist_ok=True)
+    (root / "WorkingTools/tools/demo/demo.py").write_text(
+        '"""fixture 工具：--alpha 输出 结论：通过。"""\n',
+        encoding="utf-8",
+        newline="",
+    )
+    (root / "outputs").mkdir(parents=True, exist_ok=True)
+    (root / "outputs/fixture-audit.md").write_text(
+        "# Fixture 审计报告\n\n"
+        "> 日期：2026-01-01｜状态：已关闭｜对象：fixture\n\n"
+        "## 摘要\n\nx\n\n## 范围与方法\n\nx\n\n"
+        "## 发现与处置\n\n"
+        "| 编号 | 级别 | 发现与证据 | 处置与验收 | 状态 |\n"
+        "|---|---|---|---|---|\n"
+        "| F01 | P2 | 例 | 改完 | 已关闭 |\n\n"
+        "## 验证与结论\n\nx\n\n## 证据索引\n\n- 本文件\n",
+        encoding="utf-8",
+        newline="",
+    )
+    (root / "outputs/fixture-review.md").write_text(
+        "# Fixture 独立复核报告\n\n"
+        "> 日期：2026-01-01｜状态：已关闭\n\n"
+        "## 摘要\n\nx\n\n## 范围与方法\n\nx\n\n"
+        "## 发现与处置\n\n"
+        "| 编号 | 结论 | 依据 |\n"
+        "|---|---|---|\n"
+        "| R01 | 通过 | 例 |\n\n"
+        "## 验证与结论\n\nx\n\n## 证据索引\n\n- 本文件\n",
+        encoding="utf-8",
+        newline="",
+    )
 
     # 十一本笔记（有 Materials、有 .git），各一份同源
     # preamble/macros.tex
@@ -612,6 +689,11 @@ def _build_fixture(root: Path) -> None:
                 "init",
             ],
             check=True,
+        )
+        (path / "commit.py").write_text(
+            '"""fixture commit：-y --path --no-lint。"""\n',
+            encoding="utf-8",
+            newline="",
         )
         notes.append(path)
     # 模板：Math-Note 与笔记同源；Beamer / Article 是分叉版
@@ -769,6 +851,227 @@ def _check_template_docs(root: Path, rep: _Report) -> None:
     ).run()
 
 
+# 14 报告体例抽检
+def _report_files(root: Path) -> list[Path]:
+    base = root / "outputs"
+    if not base.is_dir():
+        return []
+    out = []
+    for path in sorted(base.rglob("*.md")):
+        parents = path.relative_to(base).parts[:-1]
+        if any(
+            part in _REPORT_SKIP_DIRS or part.startswith("workbench_")
+            for part in parents
+        ):
+            continue
+        out.append(path)
+    return out
+
+
+def _has_report_table(lines: list[str]) -> bool:
+    in_section = False
+    for line in lines:
+        if line.startswith("## "):
+            in_section = line[3:].strip() == "发现与处置"
+            continue
+        if not in_section or not line.strip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells == _REPORT_TABLE:
+            return True
+    return False
+
+
+def _check_report_style(root: Path, rep: _Report) -> None:
+    bad: list[str] = []
+    count = 0
+    for path in _report_files(root):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        h1 = next(
+            (i for i, line in enumerate(lines) if line.startswith("# ")), None
+        )
+        if h1 is None:
+            continue
+        title = lines[h1]
+        if not _REPORT_TITLE.search(title) or "历史" in title:
+            continue
+        count += 1
+        rel = path.relative_to(root).as_posix()
+        meta = "\n".join(
+            line for line in lines[h1 + 1 : h1 + 7] if line.startswith(">")
+        )
+        if not meta or "日期" not in meta or "状态" not in meta:
+            bad.append(f"{rel} 缺少 H1 后元信息或日期/状态")
+        h2 = [line[3:].strip() for line in lines if line.startswith("## ")]
+        missing = [item for item in _REPORT_REQUIRED if item not in h2]
+        if missing:
+            bad.append(f"{rel} 缺少必备节 {'、'.join(missing)}")
+        present = [item for item in _REPORT_ORDER if item in h2]
+        positions = [h2.index(item) for item in present]
+        if positions != sorted(positions):
+            bad.append(f"{rel} 标准节序错误")
+        if "审计报告" in title and "复核报告" not in title:
+            if not _has_report_table(lines):
+                bad.append(f"{rel} 发现与处置缺少五列表头")
+    if count == 0:
+        rep.add("PASS", "report_style", "没有匹配的审计/复核报告，跳过")
+        return
+    rep.add(
+        "PASS" if not bad else "FAIL",
+        "report_style",
+        f"扫描 {count} 份报告，体例违规 {len(bad)}"
+        + ("" if not bad else "：" + "；".join(bad[:3])),
+    )
+
+
+# 15 AGENTS 常用命令预期
+def _table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _parse_agents_commands(
+    text: str,
+) -> tuple[list[tuple[str, str]] | None, str]:
+    lines = text.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.strip() == "## 常用命令"),
+        None,
+    )
+    if start is None:
+        return None, ""
+    rows: list[tuple[str, str]] = []
+    header: list[str] | None = None
+    for line in lines[start + 1 :]:
+        if line.startswith("## "):
+            break
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = _table_cells(stripped)
+        if header is None:
+            header = cells
+            continue
+        if all(set(cell) <= set("-: ") for cell in cells):
+            continue
+        if len(cells) >= 3:
+            rows.append((cells[1], cells[2]))
+    if header is None:
+        return None, ""
+    if header != _CMD_HEADER:
+        return None, f"常用命令表头 {header} 应为 用途 | 命令 | 预期"
+    return rows, ""
+
+
+def _marker_needles(marker: str) -> list[str]:
+    marker = marker.strip()
+    if not marker or marker.startswith("-"):
+        return []
+    if not re.search(r"[\w\u4e00-\u9fff]", marker):
+        return []
+    if "<" in marker or ">" in marker:
+        prefix = marker.split("<", 1)[0].split(">", 1)[0]
+        return [prefix] if "/" in prefix else []
+    return [part.strip() for part in re.split(r"[：:]", marker) if part.strip()]
+
+
+def _check_agents_commands(root: Path, rep: _Report) -> None:
+    path = root / "AGENTS.md"
+    if not path.is_file():
+        rep.add("PASS", "agents_commands", "AGENTS.md 缺失，跳过")
+        return
+    rows, problem = _parse_agents_commands(
+        path.read_text(encoding="utf-8", errors="replace")
+    )
+    if problem:
+        rep.add("FAIL", "agents_commands", problem)
+        return
+    if rows is None:
+        rep.add("PASS", "agents_commands", "AGENTS.md 无常用命令表，跳过")
+        return
+    books = _books(root)
+    bad: list[str] = []
+    rel_paths = 0
+    commit_checked = 0
+    for index, (command, expected) in enumerate(rows, 1):
+        tokens: set[str] = set()
+        for match in re.finditer(
+            r"(?:WorkingTools|\.workbuddy)/[^\s`<>\"']+", command
+        ):
+            tokens.add(match.group(0).rstrip("，。；;）)"))
+        for match in re.finditer(
+            r"[A-Za-z0-9_.\-/]+\.(?:py|sh|ps1|bat|cmd)", command
+        ):
+            tokens.add(match.group(0))
+        scripts: list[Path] = []
+        for token in sorted(tokens):
+            if "/" in token:
+                if ":" in token or token.startswith("/"):
+                    continue
+                rel_paths += 1
+                rel_token = token[2:] if token.startswith("./") else token
+                target = root / rel_token
+                if target.is_file():
+                    scripts.append(target)
+                else:
+                    bad.append(f"第 {index} 行路径 {token} 不存在")
+            elif token == "commit.py":
+                commit_checked = len(books)
+                if not books:
+                    bad.append("没有笔记仓库，无法核对 commit.py")
+                for book in books:
+                    target = book / "commit.py"
+                    if target.is_file():
+                        scripts.append(target)
+                    else:
+                        bad.append(f"{book.name}/commit.py 缺失")
+            elif token.endswith((".py", ".sh", ".ps1", ".bat", ".cmd")):
+                rel_paths += 1
+                target = root / token
+                if target.is_file():
+                    scripts.append(target)
+                else:
+                    bad.append(f"第 {index} 行路径 {token} 不存在")
+        sources = [
+            script.read_text(encoding="utf-8", errors="replace")
+            for script in scripts
+        ]
+        options = {
+            item
+            for item in re.findall(
+                r"(?<![\w-])(--[a-z][a-z0-9-]*|-[A-Za-z])(?![\w-])",
+                command + " " + expected,
+            )
+            if item not in _PY_FLAGS
+        }
+        for option in sorted(options):
+            if scripts and not all(option in source for source in sources):
+                names = "、".join(
+                    script.relative_to(root).as_posix() for script in scripts[:3]
+                )
+                bad.append(f"第 {index} 行选项 {option} 未见于 {names}")
+        evidence = list(sources)
+        for script in scripts:
+            for doc in sorted(script.parent.glob("*.md")):
+                evidence.append(doc.read_text(encoding="utf-8", errors="replace"))
+        if not scripts:
+            for name in ("项目规范.md", ".workbuddy/refs/REF-latex.md"):
+                doc = root / name
+                if doc.is_file():
+                    evidence.append(doc.read_text(encoding="utf-8", errors="replace"))
+        corpus = "\n".join(evidence)
+        for marker in re.findall(r"`([^`]+)`", expected):
+            for needle in _marker_needles(marker):
+                if needle not in corpus:
+                    bad.append(f"第 {index} 行预期 `{marker}` 无依据")
+    rep.add(
+        "PASS" if not bad else "FAIL",
+        "agents_commands",
+        f"扫描 {len(rows)} 条命令、相对脚本 {rel_paths} 个、"
+        f"commit.py {commit_checked} 份，违规 {len(bad)}"
+        + ("" if not bad else "：" + "；".join(bad[:3])),
+    )
+
+
 def _run_all(root: Path) -> _Report:
     rep = _Report()
     _check_spec_copy(root, rep)
@@ -784,6 +1087,8 @@ def _run_all(root: Path) -> _Report:
     _check_template_docs(root, rep)
     _check_encoding(root, rep)
     _check_naming(root, rep)
+    _check_report_style(root, rep)
+    _check_agents_commands(root, rep)
     return rep
 
 
@@ -1116,6 +1421,72 @@ def _self_test() -> int:
                 (record / ".workbuddy/tools/Bad_Dir").mkdir(),
             ),
             "naming",
+        )
+        inject(
+            "报告缺必备节",
+            lambda record: (
+                record / "outputs/fixture-audit.md"
+            ).write_text(
+                (record / "outputs/fixture-audit.md")
+                .read_text(encoding="utf-8")
+                .replace("## 证据索引\n\n- 本文件\n", ""),
+                encoding="utf-8",
+            ),
+            "report_style",
+        )
+        inject(
+            "报告标准节序错",
+            lambda record: (
+                record / "outputs/fixture-audit.md"
+            ).write_text(
+                (record / "outputs/fixture-audit.md")
+                .read_text(encoding="utf-8")
+                .replace(
+                    "## 摘要\n\nx\n\n## 范围与方法",
+                    "## 范围与方法\n\nx\n\n## 摘要",
+                ),
+                encoding="utf-8",
+            ),
+            "report_style",
+        )
+        inject(
+            "审计报告缺五列表头",
+            lambda record: (
+                record / "outputs/fixture-audit.md"
+            ).write_text(
+                (record / "outputs/fixture-audit.md")
+                .read_text(encoding="utf-8")
+                .replace(
+                    "| 编号 | 级别 | 发现与证据 | 处置与验收 | 状态 |",
+                    "| 编号 | 级别 | 发现 | 处置 | 状态 |",
+                ),
+                encoding="utf-8",
+            ),
+            "report_style",
+        )
+        inject(
+            "AGENTS 常用命令路径失效",
+            lambda record: (record / "AGENTS.md").write_text(
+                (record / "AGENTS.md")
+                .read_text(encoding="utf-8")
+                .replace("demo/demo.py", "demo/missing.py"),
+                encoding="utf-8",
+            ),
+            "agents_commands",
+        )
+        inject(
+            "AGENTS 常用命令选项失效",
+            lambda record: (
+                record / "WorkingTools/tools/demo/demo.py"
+            ).write_text(
+                '"""fixture 工具：输出 结论：通过。"""\n', encoding="utf-8"
+            ),
+            "agents_commands",
+        )
+        inject(
+            "笔记缺 commit.py",
+            lambda record: (record / "Learning/LaTeXNotes/B00/commit.py").unlink(),
+            "agents_commands",
         )
 
     print("自检", "通过" if ok else "不通过")
