@@ -663,7 +663,11 @@ _NAME_TOOL_DIR = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
 
 
 def _active_text_files(root: Path) -> list[Path]:
-    files = [root / name for name in ("AGENTS.md", "README.md", "项目规范.md") if (root / name).is_file()]
+    files = [
+        root / name
+        for name in ("AGENTS.md", "README.md", "项目规范.md")
+        if (root / name).is_file()
+    ]
     for sub in (
         ".workbuddy/refs",
         ".workbuddy/checkpoints",
@@ -676,7 +680,9 @@ def _active_text_files(root: Path) -> list[Path]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or any(part in _EOL_SKIP_PARTS for part in path.parts):
+            if not path.is_file() or any(
+                part in _EOL_SKIP_PARTS for part in path.parts
+            ):
                 continue
             if path.suffix.lower() in (".md", ".py", ".json", ".txt"):
                 files.append(path)
@@ -693,7 +699,8 @@ def _check_encoding(root: Path, rep: _Report) -> None:
             continue
         rel = path.relative_to(root)
         if path.suffix.lower() == ".bat":
-            if not data.isascii() or b"\r\n" not in data or b"\n" in data.replace(b"\r\n", b""):
+            bare_lf = b"\n" in data.replace(b"\r\n", b"")
+            if not data.isascii() or b"\r\n" not in data or bare_lf:
                 bad.append(f"{rel}（.bat 需 ASCII 与 CRLF）")
             continue
         if data.startswith(b"\xef\xbb\xbf"):
@@ -734,9 +741,11 @@ def _check_naming(root: Path, rep: _Report) -> None:
     user_refs = Path.home() / ".workbuddy" / "refs"
     if user_refs.is_dir():
         for path in sorted(user_refs.iterdir()):
-            if path.is_file() and path.suffix == ".md" and not _NAME_KEBAB.fullmatch(path.name):
+            if not path.is_file():
+                continue
+            if path.suffix == ".md" and not _NAME_KEBAB.fullmatch(path.name):
                 bad.append(f"~/.workbuddy/refs/{path.name}")
-            elif path.is_file() and path.suffix == ".py" and not _NAME_SNAKE_PY.fullmatch(path.name):
+            elif path.suffix == ".py" and not _NAME_SNAKE_PY.fullmatch(path.name):
                 bad.append(f"~/.workbuddy/refs/{path.name}")
     if bad:
         rep.add("FAIL", "naming", f"命名违规 {len(bad)} 个：" + "；".join(bad[:6]))
@@ -1072,9 +1081,9 @@ def _self_test() -> int:
         )
         inject(
             "检查点命名不合规",
-            lambda record: (record / ".workbuddy/checkpoints/Check Point.md").write_text(
-                "# 检查点\n", encoding="utf-8"
-            ),
+            lambda record: (
+                record / ".workbuddy/checkpoints/Check Point.md"
+            ).write_text("# 检查点\n", encoding="utf-8"),
             "naming",
         )
 
