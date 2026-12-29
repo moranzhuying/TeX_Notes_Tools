@@ -21,6 +21,8 @@ python -X utf8 WorkingTools/tools/doc_audit/doc_audit.py
 | `checkpoints` | `.workbuddy/checkpoints/*.md` | 七节齐全有序、不超过 100 行、抬头含「更新 / 状态 / 仓库」 |
 | `readme_order` | 11 本笔记与 Exam 八门课程 README | 笔记五节序、课程四节序 |
 | `template_docs` | 五套 LaTeX 模板的现行文档 | 核对本地链接与锚点、配置与入口、Python 参数、旧写法、术语与示例、变更记录 |
+| `encoding` | 根文档、`.workbuddy/` 活文档与工具脚本、`WorkingTools/tools/` 文本文件 | UTF-8 无 BOM、LF；`.bat` 用 ASCII 与 CRLF |
+| `naming` | 两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs | REF 与检查点前缀固定，目录与文档 kebab-case，脚本 snake_case |
 
 退出码：无 `FAIL` 为 0，否则为 1；`WARN` 不影响退出码。
 

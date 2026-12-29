@@ -25,6 +25,8 @@
 10. `readme_order` 11 本笔记 README 五节序与 Exam 八门课程 README
     四节序是否合规。
 11. `template_docs` 五套 LaTeX 模板的现行链接、入口、命令和文档格式。
+12. `encoding` 活文档与工具脚本是否为 UTF-8 无 BOM、LF。
+13. `naming` 两级 `.workbuddy` 的 REF、检查点、工具脚本与用户级 refs 命名。
 
 口径（来自本仓库三次修检查器的教训）：
   · 排除 `backup/`、`_archive/`、`testbed/`、`cache/`、`tmp/`；
@@ -562,8 +564,8 @@ def _build_fixture(root: Path) -> None:
             "| `<缩写>_Content.md` | 静态 | 目录清单 | 10/10 |",
         ]
     )
-    (root / "项目规范.md").write_text(spec, encoding="utf-8")
-    (root / ".workbuddy/refs/REF-spec.md").write_text(spec, encoding="utf-8")
+    (root / "项目规范.md").write_bytes(spec.encode("utf-8"))
+    (root / ".workbuddy/refs/REF-spec.md").write_bytes(spec.encode("utf-8"))
     (root / ".workbuddy/memory/MEMORY.md").write_text("短记忆", encoding="utf-8")
     (root / "AGENTS.md").write_text("规则", encoding="utf-8")
 
@@ -636,11 +638,12 @@ def _build_fixture(root: Path) -> None:
     (copy / "preamble/macros.tex").write_text("fork-article", encoding="utf-8")
     # 检查点与 Exam 课程 README：供格式与节序检查
     (root / ".workbuddy/checkpoints").mkdir(parents=True, exist_ok=True)
-    (root / ".workbuddy/checkpoints/checkpoint-fixture.md").write_text(
-        "# 检查点：fixture\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：fixture\n\n"
-        + "\n\n".join(f"## {item}\n\nx" for item in _CHECKPOINT_SECTIONS)
-        + "\n",
-        encoding="utf-8",
+    (root / ".workbuddy/checkpoints/checkpoint-fixture.md").write_bytes(
+        (
+            "# 检查点：fixture\n\n> 更新：2026-01-01 00:00 ｜ 状态：进行中 ｜ 仓库：fixture\n\n"
+            + "\n\n".join(f"## {item}\n\nx" for item in _CHECKPOINT_SECTIONS)
+            + "\n"
+        ).encode("utf-8")
     )
     ex = root / "School/Exam/Course"
     ex.mkdir(parents=True)
@@ -649,6 +652,96 @@ def _build_fixture(root: Path) -> None:
         encoding="utf-8",
     )
     return notes
+
+
+_EOL_SKIP_PARTS = {"__pycache__", "_data", "cache", "backup", "tmp", "outputs"}
+_NAME_REF = re.compile(r"REF-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
+_NAME_CHECKPOINT = re.compile(r"checkpoint-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
+_NAME_KEBAB = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.md")
+_NAME_SNAKE_PY = re.compile(r"[a-z0-9_]+\.py")
+_NAME_TOOL_DIR = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
+
+
+def _active_text_files(root: Path) -> list[Path]:
+    files = [root / name for name in ("AGENTS.md", "README.md", "项目规范.md") if (root / name).is_file()]
+    for sub in (
+        ".workbuddy/refs",
+        ".workbuddy/checkpoints",
+        ".workbuddy/memory",
+        ".workbuddy/prompts",
+        ".workbuddy/tools",
+        "WorkingTools/tools",
+    ):
+        base = root / sub
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or any(part in _EOL_SKIP_PARTS for part in path.parts):
+                continue
+            if path.suffix.lower() in (".md", ".py", ".json", ".txt"):
+                files.append(path)
+    return files
+
+
+def _check_encoding(root: Path, rep: _Report) -> None:
+    files = _active_text_files(root)
+    bad: list[str] = []
+    for path in files:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        rel = path.relative_to(root)
+        if path.suffix.lower() == ".bat":
+            if not data.isascii() or b"\r\n" not in data or b"\n" in data.replace(b"\r\n", b""):
+                bad.append(f"{rel}（.bat 需 ASCII 与 CRLF）")
+            continue
+        if data.startswith(b"\xef\xbb\xbf"):
+            bad.append(f"{rel}（BOM）")
+        elif b"\r\n" in data:
+            bad.append(f"{rel}（CRLF）")
+        elif b"\r" in data:
+            bad.append(f"{rel}（CR）")
+    if bad:
+        rep.add("FAIL", "encoding", f"编码或换行违规 {len(bad)} 个：" + "；".join(bad[:6]))
+    else:
+        rep.add("PASS", "encoding", f"扫描 {len(files)} 个文件，UTF-8 无 BOM、LF")
+
+
+def _check_naming(root: Path, rep: _Report) -> None:
+    bad: list[str] = []
+    refs = root / ".workbuddy/refs"
+    if refs.is_dir():
+        for path in sorted(refs.glob("*.md")):
+            if not _NAME_REF.fullmatch(path.name):
+                bad.append(f"refs/{path.name}")
+    checkpoints = root / ".workbuddy/checkpoints"
+    if checkpoints.is_dir():
+        for path in sorted(checkpoints.glob("*.md")):
+            if not _NAME_CHECKPOINT.fullmatch(path.name):
+                bad.append(f"checkpoints/{path.name}")
+    tools = root / ".workbuddy/tools"
+    if tools.is_dir():
+        for path in sorted(tools.rglob("*")):
+            if "__pycache__" in path.parts:
+                continue
+            if path.is_dir() and path.parent == tools:
+                if not _NAME_TOOL_DIR.fullmatch(path.name):
+                    bad.append(f"tools/{path.name}/")
+            elif path.is_file() and path.suffix == ".py":
+                if not _NAME_SNAKE_PY.fullmatch(path.name):
+                    bad.append(f"tools/{path.relative_to(tools)}")
+    user_refs = Path.home() / ".workbuddy" / "refs"
+    if user_refs.is_dir():
+        for path in sorted(user_refs.iterdir()):
+            if path.is_file() and path.suffix == ".md" and not _NAME_KEBAB.fullmatch(path.name):
+                bad.append(f"~/.workbuddy/refs/{path.name}")
+            elif path.is_file() and path.suffix == ".py" and not _NAME_SNAKE_PY.fullmatch(path.name):
+                bad.append(f"~/.workbuddy/refs/{path.name}")
+    if bad:
+        rep.add("FAIL", "naming", f"命名违规 {len(bad)} 个：" + "；".join(bad[:6]))
+    else:
+        rep.add("PASS", "naming", "两级 .workbuddy 的 REF、检查点、工具脚本与用户级 refs 命名合规")
 
 
 def _check_template_docs(root: Path, rep: _Report) -> None:
@@ -675,6 +768,8 @@ def _run_all(root: Path) -> _Report:
     _check_checkpoints(root, rep)
     _check_readme_order(root, rep)
     _check_template_docs(root, rep)
+    _check_encoding(root, rep)
+    _check_naming(root, rep)
     return rep
 
 
@@ -969,6 +1064,19 @@ def _self_test() -> int:
                 "template_docs",
                 message,
             )
+
+        inject(
+            "文档带 CRLF",
+            lambda record: (record / "AGENTS.md").write_bytes("规则\r\n".encode("utf-8")),
+            "encoding",
+        )
+        inject(
+            "检查点命名不合规",
+            lambda record: (record / ".workbuddy/checkpoints/Check Point.md").write_text(
+                "# 检查点\n", encoding="utf-8"
+            ),
+            "naming",
+        )
 
     print("自检", "通过" if ok else "不通过")
     return 0 if ok else 1
