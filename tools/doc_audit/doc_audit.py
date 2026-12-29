@@ -659,7 +659,7 @@ _NAME_REF = re.compile(r"REF-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 _NAME_CHECKPOINT = re.compile(r"checkpoint-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 _NAME_KEBAB = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 _NAME_SNAKE_PY = re.compile(r"[a-z0-9_]+\.py")
-_NAME_TOOL_DIR = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
+_NAME_TOOL_DIR = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _active_text_files(root: Path) -> list[Path]:
@@ -684,7 +684,7 @@ def _active_text_files(root: Path) -> list[Path]:
                 part in _EOL_SKIP_PARTS for part in path.parts
             ):
                 continue
-            if path.suffix.lower() in (".md", ".py", ".json", ".txt"):
+            if path.suffix.lower() in (".md", ".py", ".json", ".txt", ".bat", ".cmd"):
                 files.append(path)
     return files
 
@@ -702,6 +702,10 @@ def _check_encoding(root: Path, rep: _Report) -> None:
             bare_lf = b"\n" in data.replace(b"\r\n", b"")
             if not data.isascii() or b"\r\n" not in data or bare_lf:
                 bad.append(f"{rel}（.bat 需 ASCII 与 CRLF）")
+            continue
+        if path.suffix.lower() == ".cmd":
+            if not data.isascii():
+                bad.append(f"{rel}（.cmd 需 ASCII）")
             continue
         if data.startswith(b"\xef\xbb\xbf"):
             bad.append(f"{rel}（BOM）")
@@ -1084,6 +1088,24 @@ def _self_test() -> int:
             lambda record: (
                 record / ".workbuddy/checkpoints/Check Point.md"
             ).write_text("# 检查点\n", encoding="utf-8"),
+            "naming",
+        )
+        inject(
+            "cmd 脚本非 ASCII",
+            lambda record: (
+                (record / ".workbuddy/tools").mkdir(parents=True, exist_ok=True),
+                (record / ".workbuddy/tools/bad.cmd").write_bytes(
+                    "echo 中文\r\n".encode("utf-8")
+                ),
+            ),
+            "encoding",
+        )
+        inject(
+            "工具目录含下划线",
+            lambda record: (
+                (record / ".workbuddy/tools").mkdir(parents=True, exist_ok=True),
+                (record / ".workbuddy/tools/Bad_Dir").mkdir(),
+            ),
             "naming",
         )
 
