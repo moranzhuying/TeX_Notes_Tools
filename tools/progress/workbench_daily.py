@@ -1,15 +1,12 @@
 """日常只读检测：元数据签名与保守静态输入链，不运行TeX。"""
 
-import hashlib
 import json
-import os
 import re
-import stat
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
+from workbench_index import ShelfWalk
 from workbench_store import StoreError
 
 
@@ -49,111 +46,30 @@ class Changes:
                 fresh, histories = {}, {}
                 checked_at = now()
 
-                def failed(exc):
-                    raise StoreError("变化扫描失败：" + str(exc)) from exc
-
-                def safe(path, boundary):
-                    resolved = path.resolve()
-                    if not resolved.is_relative_to(boundary):
-                        raise StoreError("变化扫描路径越界：" + str(path))
-                    metadata = path.lstat()
-                    return not (
-                        stat.S_ISLNK(metadata.st_mode)
-                        or getattr(metadata, "st_file_attributes", 0) & 0x400
-                    )
-
                 try:
-                    root = Path(self.root).resolve()
-                    shelf = (
-                        root / "Learning/LaTeXNotes"
-                        if (root / "Learning/LaTeXNotes").is_dir()
-                        else root
-                    )
-                    if not safe(shelf, root):
-                        raise StoreError("变化扫描书架入口为链接：" + str(shelf))
-                    shelf = shelf.resolve()
-                    for book in self.discover(self.root):
-                        book = Path(book)
-                        if not safe(book, shelf):
-                            continue
-                        book = book.resolve()
-                        if book == shelf:
-                            raise StoreError("变化扫描书目录不能是书架根")
-                        entries = {}
-                        for folder, dirs, files in os.walk(
-                            book, followlinks=False, onerror=failed
-                        ):
-                            folder = Path(folder)
-                            if not safe(folder, book):
-                                raise StoreError("变化扫描目录变为链接：" + str(folder))
-                            kept = []
-                            for name in dirs:
-                                path = folder / name
-                                allowed = safe(path, book)
-                                if (
-                                    allowed
-                                    and not name.startswith(".")
-                                    and name.lower()
-                                    not in {
-                                        "backups",
-                                        "backup",
-                                        "__pycache__",
-                                        "_backup",
-                                    }
-                                ):
-                                    kept.append(name)
-                            dirs[:] = kept
-                            for name in files:
-                                path = folder / name
-                                if not safe(path, book) or name.startswith((".", "~")):
-                                    continue
-                                rel = path.relative_to(book).as_posix()
-                                if not (
-                                    path.suffix.lower() == ".tex"
-                                    or path.suffix.lower() == ".md"
-                                    and (
-                                        rel.startswith("Materials/")
-                                        or rel in {"Source.md", "README.md"}
-                                        or name.endswith("_Content.md")
-                                    )
-                                    or rel
-                                    in {
-                                        "main.pdf",
-                                        "Materials/workbench/runtime.json",
-                                        "Materials/workbench/book.json",
-                                    }
-                                ):
-                                    continue
-                                st = path.stat(follow_symlinks=False)
-                                if (
-                                    stat.S_ISLNK(st.st_mode)
-                                    or getattr(st, "st_file_attributes", 0) & 0x400
-                                ):
-                                    raise StoreError(
-                                        "变化扫描文件变为链接：" + str(path)
-                                    )
-                                entries[rel] = (st.st_mtime_ns, st.st_size)
-                        version = hashlib.sha256(
-                            json.dumps(entries, sort_keys=True).encode()
-                        ).hexdigest()
-                        history = dict(self.history.get(book.name, {}))
-                        history.pop(version, None)
-                        history[version] = entries
-                        while len(history) > 16:
-                            del history[next(iter(history))]
-                        histories[book.name] = history
-                        fresh[book.name] = {
-                            "name": book.name,
-                            "version": version,
-                            "checked_at": checked_at,
-                            "file_count": len(entries),
-                            "latest_mtime": max(
-                                (value[0] for value in entries.values()), default=0
-                            )
-                            / 1e9,
-                        }
+                    scanned = ShelfWalk(self.root, self.discover).scan()
                 except (OSError, RuntimeError) as exc:
-                    failed(exc)
+                    raise StoreError("变化扫描失败：" + str(exc)) from exc
+                for item in scanned:
+                    name = item["name"]
+                    entries = item["files"]
+                    version = ShelfWalk.version(entries)
+                    history = dict(self.history.get(name, {}))
+                    history.pop(version, None)
+                    history[version] = entries
+                    while len(history) > 16:
+                        del history[next(iter(history))]
+                    histories[name] = history
+                    fresh[name] = {
+                        "name": name,
+                        "version": version,
+                        "checked_at": checked_at,
+                        "file_count": len(entries),
+                        "latest_mtime": max(
+                            (value[0] for value in entries.values()), default=0
+                        )
+                        / 1e9,
+                    }
                 self.books, self.history = fresh, histories
                 self.checked_at = checked_at
                 self.scans += 1

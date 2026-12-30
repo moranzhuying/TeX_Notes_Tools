@@ -15,6 +15,7 @@ from unittest.mock import patch
 _PROGRESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_PROGRESS))
 import workbench_daily as daily
+import workbench_index
 import workbench_readonly as readonly
 from workbench_store import BookStore, StoreError
 
@@ -108,25 +109,20 @@ class DailyIndependentTests(unittest.TestCase):
     def test_permission_error_does_not_report_deleted_files(self):
         changes = self.changes()
         initial = changes.read()["books"][0]
-        real_walk = os.walk
-        invoked = []
+        real_scandir = os.scandir
+        denied = []
 
-        def denied(top, *args, **kwargs):
-            for folder, dirs, files in real_walk(top, *args, **kwargs):
-                if Path(folder).resolve() == self.book.resolve():
-                    dirs[:] = []
-                    yield folder, dirs, []
-                    handler = kwargs.get("onerror")
-                    if handler:
-                        invoked.append(True)
-                        handler(PermissionError("隔离模拟拒绝遍历"))
-                    return
+        def guard(path):
+            if Path(path).resolve() == self.book.resolve():
+                denied.append(Path(path))
+                raise PermissionError("隔离模拟拒绝遍历")
+            return real_scandir(path)
 
-        with patch.object(daily.os, "walk", side_effect=denied), self.assertRaises(
-            (StoreError, OSError)
-        ):
+        with patch.object(
+            workbench_index.os, "scandir", side_effect=guard
+        ), self.assertRaises((StoreError, OSError)):
             changes.read(json.dumps({"Book": initial["version"]}))
-        self.assertEqual(invoked, [True], "fixture必须实际调用onerror")
+        self.assertEqual(denied, [self.book.resolve()], "fixture必须实际拒绝该书遍历")
         self.assertEqual(
             changes.books["Book"]["version"],
             initial["version"],
@@ -282,16 +278,12 @@ class DailyIndependentTests(unittest.TestCase):
         books = json.loads(json.dumps(changes.books))
         scans, deadline = changes.scans, changes.deadline
 
-        def failed_walk(*args, **kwargs):
-            handler = kwargs.get("onerror")
-            if handler:
-                handler(PermissionError("隔离模拟扫描失败"))
+        def failed_scandir(path):
             raise PermissionError("隔离模拟扫描失败")
-            yield
 
-        with patch.object(daily.os, "walk", side_effect=failed_walk), self.assertRaises(
-            (StoreError, OSError)
-        ):
+        with patch.object(
+            workbench_index.os, "scandir", side_effect=failed_scandir
+        ), self.assertRaises((StoreError, OSError)):
             changes.read(force=True)
         self.assertEqual(changes.books, books)
         self.assertEqual(changes.scans, scans)
@@ -404,16 +396,16 @@ class DailyIndependentTests(unittest.TestCase):
         old_books = copy.deepcopy(changes.books)
         old_history = copy.deepcopy(changes.history)
         (self.book / "unit.tex").write_text("第一本已变化", encoding="utf-8")
-        real_walk = os.walk
+        real_scandir = os.scandir
 
-        def failing(top, *args, **kwargs):
-            if Path(top).name == "Second":
-                kwargs["onerror"](PermissionError("第二本隔离扫描失败"))
-            yield from real_walk(top, *args, **kwargs)
+        def failing(path):
+            if Path(path).name == "Second":
+                raise PermissionError("第二本隔离扫描失败")
+            return real_scandir(path)
 
-        with patch.object(daily.os, "walk", side_effect=failing), self.assertRaises(
-            StoreError
-        ):
+        with patch.object(
+            workbench_index.os, "scandir", side_effect=failing
+        ), self.assertRaises(StoreError):
             changes.read(force=True)
         self.assertEqual(changes.books, old_books)
         self.assertEqual(changes.history, old_history)

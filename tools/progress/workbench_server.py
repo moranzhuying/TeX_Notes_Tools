@@ -16,8 +16,6 @@ import workbench_readonly as workbench_readonly
 from workbench_store import HASH, BookStore, Conflict, StoreError
 
 _LIMIT = 65536
-#: 只读展示的许可缓存时长（秒）。写操作不受影响，始终实时核验。
-#: 目录快照缓存时长（秒）；POST 成功后立即失效，不影响保存后的读回
 #: 同时处理的请求上限，超出直接 503，避免一次刷新把线程数打满
 _CONCURRENCY = 16
 
