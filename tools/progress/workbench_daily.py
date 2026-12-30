@@ -15,8 +15,9 @@ def now():
 
 
 class Changes:
-    def __init__(self, root, discover, ttl=3):
+    def __init__(self, root, discover, ttl=3, walk=None):
         self.root, self.discover, self.ttl = root, discover, ttl
+        self.walk = walk or ShelfWalk(root, discover)
         self.lock = threading.Lock()
         self.deadline = 0
         self.books = {}
@@ -47,7 +48,7 @@ class Changes:
                 checked_at = now()
 
                 try:
-                    scanned = ShelfWalk(self.root, self.discover).scan()
+                    scanned = self.walk.snapshot(self.ttl, force=force)[1]
                 except (OSError, RuntimeError) as exc:
                     raise StoreError("变化扫描失败：" + str(exc)) from exc
                 for item in scanned:

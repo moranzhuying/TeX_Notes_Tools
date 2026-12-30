@@ -22,6 +22,7 @@ _MODULES = (
     "workbench_tex",
     "workbench_readonly",
     "workbench_store",
+    "workbench_index",
     "workbench_features",
     "workbench_pdf",
     "workbench_daily",

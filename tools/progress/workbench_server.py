@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import secrets
 import threading
 import webbrowser
@@ -13,6 +14,7 @@ import workbench_daily as daily
 import workbench_features as features
 import workbench_pdf as workbench_pdf
 import workbench_readonly as workbench_readonly
+from workbench_index import IndexStore, ShelfWalk
 from workbench_store import HASH, BookStore, Conflict, StoreError
 
 _LIMIT = 65536
@@ -45,6 +47,8 @@ class Server(ThreadingHTTPServer):
         *,
         allow_open=False,
         texstudio=None,
+        index_cache=None,
+        use_index=None,
     ):
         self.root = Path(root).resolve(strict=True)
         self.shelf = (
@@ -62,7 +66,21 @@ class Server(ThreadingHTTPServer):
         self.write_books = set(write_books)
         self.token = secrets.token_urlsafe(32)
         self.session_id = secrets.token_hex(16)
-        self.changes = daily.Changes(self.root, workbench_readonly.discover)
+        if use_index is None:
+            raw = os.environ.get("LATEX_WORKBENCH_INDEX", "1")
+            use_index = raw.strip().lower() not in {"0", "off", "false", "no"}
+        self.walk = ShelfWalk(self.root, workbench_readonly.discover)
+        self.index = IndexStore(
+            self.root,
+            self.shelf,
+            self.walk,
+            cache_dir=index_cache,
+            enabled=use_index,
+            persist=index_cache is not None or allow_write,
+        )
+        self.changes = daily.Changes(
+            self.root, workbench_readonly.discover, walk=self.walk
+        )
         # 并发上限：ThreadingHTTPServer 默认每连接一线程，
         # 浏览器一次刷新就能开十几个
         self._slots = threading.BoundedSemaphore(_CONCURRENCY)
@@ -85,24 +103,22 @@ class Server(ThreadingHTTPServer):
         return allowed, set(books)
 
     def catalog(self):
-        allowed, books = self.effective_permission()
+        allowed, permitted = self.effective_permission()
         data = workbench_readonly.scan(self.root, book_paths=())
         problems = []
+        snapshot = self.index.snapshot()
         for book in workbench_readonly.discover(self.root, problems):
             try:
-                result = workbench_readonly.scan(self.root, book_paths=(book,))
-                store = BookStore(self.shelf, book.name, request_read=True)
-                for item in result["books"]:
-                    item["initialization"] = store.initialization()
-                    item["initialized"] = item["initialization"] == "ready"
-                    item["writable"] = allowed and item["name"] in books
-                    item["scopes"] = sorted(store._scopes(store._catalog()))
-                data["books"].extend(result["books"])
-                data["conflicts"].extend(result["conflicts"])
+                cached = self.index.catalog_book(book.name, snapshot)
             except (StoreError, OSError, UnicodeError) as exc:
                 problems.append(
                     {"code": "book_audit_failed", "book": book.name, "error": str(exc)}
                 )
+                continue
+            item = dict(cached["book"])
+            item["writable"] = allowed and book.name in permitted
+            data["books"].append(item)
+            data["conflicts"].extend(cached["conflicts"])
         data["conflicts"].extend(problems)
         workbench_readonly.summarize_scan(data)
         data["book_errors"] = problems
@@ -111,7 +127,7 @@ class Server(ThreadingHTTPServer):
             "现行登记绑定扫描；数学审核、原书目录核定及已保存版本依据另行核验"
         )
         data["readonly"] = not allowed
-        data["write_books"] = sorted(books)
+        data["write_books"] = sorted(permitted)
         data["states"] = {
             k: sorted(value) for k, value in workbench_readonly.KNOWN.items()
         }
@@ -120,9 +136,10 @@ class Server(ThreadingHTTPServer):
     def navigation(self):
         allowed, permitted = self.effective_permission()
         books, problems = [], []
+        snapshot = self.index.snapshot()
         for path in workbench_readonly.discover(self.root, problems):
             try:
-                book = BookStore(self.shelf, path.name, request_read=True).navigation()
+                book = dict(self.index.navigation_book(path.name, snapshot))
             except (StoreError, OSError, UnicodeError) as exc:
                 problems.append(
                     {
@@ -544,6 +561,7 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                 else:
                     result = store.restore(args["backup_id"], args["expected"])
+                self.server.index.invalidate(args["book"])
             elif url.path == "/review":
                 result = store.read_review(args["unit"])
             elif not initialized:

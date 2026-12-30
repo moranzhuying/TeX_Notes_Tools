@@ -77,6 +77,7 @@ class NoOldPanelTests(unittest.TestCase):
                     "workbench_tex",
                     "workbench_readonly",
                     "workbench_store",
+                    "workbench_index",
                     "workbench_features",
                     "workbench_daily",
                     "workbench_pdf",
@@ -88,7 +89,7 @@ class NoOldPanelTests(unittest.TestCase):
                 data = ro.scan(root)
                 units = data["books"][0]["units"]
                 title, scopes = ro.navigation_titles(
-                    book, units, lambda relative: ro.safe(book, relative)
+                    book, units, lambda relative: ro._safe(book, relative)
                 )
                 self.assertEqual(title, "R^n")
                 self.assertEqual(units[0]["title"], "嵌套标题")

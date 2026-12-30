@@ -8,6 +8,7 @@
 notes_tree.json
 symbols_extract.json
 tools/progress/workbench_local.json
+tools/progress/index-cache/
 tools/progress/workbench_local.json.*.tmp
 
 # ===== Python =====
