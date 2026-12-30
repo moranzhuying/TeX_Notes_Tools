@@ -55,7 +55,7 @@ def _reject_redirect(path, info):
         raise Conflict(f"样式路径不能是符号链接或重解析点：{path}")
 
 
-def _safe_path(root, relative):
+def safe_path(root, relative):
     """要求路径各段都在所选工作区内且为普通路径。"""
     path = root
     for name in relative.parts:
@@ -77,7 +77,7 @@ def _read_file(path):
     return path.read_bytes()
 
 
-def _inventory(directory):
+def inventory(directory):
     """读取整棵普通文件树，按相对 POSIX 路径建索引。"""
     _reject_redirect(directory, directory.lstat())
     if not directory.is_dir():
@@ -104,7 +104,7 @@ def _inventory(directory):
     return files
 
 
-def _hashes(files):
+def hashes(files):
     return {name: digest(data) for name, data in sorted(files.items())}
 
 
@@ -120,7 +120,7 @@ def _validate_source(files):
 
 
 def _read_targets(root):
-    return {target: _inventory(_safe_path(root, target)) for target in TARGETS}
+    return {target: inventory(safe_path(root, target)) for target in TARGETS}
 
 
 def _differences(expected, actual):
@@ -133,19 +133,19 @@ def _differences(expected, actual):
 
 def baseline(root, manifest, from_directory=None):
     reference = (
-        from_directory if from_directory is not None else _safe_path(root, SOURCE)
+        from_directory if from_directory is not None else safe_path(root, SOURCE)
     )
-    source_hashes = _hashes(_inventory(reference))
+    sourcehashes = hashes(inventory(reference))
     notes = _read_targets(root)
     drift = [
         f"{target.as_posix()}/{name}"
         for target, files in notes.items()
-        for name in _differences(source_hashes, _hashes(files))
+        for name in _differences(sourcehashes, hashes(files))
     ]
     if drift:
         raise Conflict("无法登记基线，以下文件与基准树不同：\n" + "\n".join(drift))
     with manifest.open("xb") as stream:
-        stream.write(json_bytes({"schema": _SCHEMA, "files": source_hashes}))
+        stream.write(json_bytes({"schema": _SCHEMA, "files": sourcehashes}))
     print(f"已登记 12 份样式同源的基线：{manifest}")
 
 
@@ -179,12 +179,12 @@ def _read_baseline(manifest):
 
 
 def _check(root):
-    source = _hashes(_inventory(_safe_path(root, SOURCE)))
+    source = hashes(inventory(safe_path(root, SOURCE)))
     notes = _read_targets(root)
     drift = [
         f"{target.as_posix()}/{name}"
         for target, files in notes.items()
-        for name in _differences(source, _hashes(files))
+        for name in _differences(source, hashes(files))
     ]
     if drift:
         raise Conflict("以下文件和当前 Math-Note 样式不同：\n" + "\n".join(drift))
@@ -193,9 +193,9 @@ def _check(root):
 
 def make_plan(root, manifest):
     base = _read_baseline(manifest)
-    source_files = _inventory(_safe_path(root, SOURCE))
+    source_files = inventory(safe_path(root, SOURCE))
     _validate_source(source_files)
-    source = _hashes(source_files)
+    source = hashes(source_files)
     removed = base.keys() - source.keys()
     if removed:
         raise Conflict(
@@ -207,14 +207,14 @@ def make_plan(root, manifest):
     edits = []
     drift = []
     for target, files in notes.items():
-        current = _hashes(files)
+        current = hashes(files)
         for name in sorted(current.keys() | source.keys()):
             before, after = current.get(name), source.get(name)
             relative = target / name
             if name not in source or (before != after and before != base.get(name)):
                 drift.append(relative.as_posix())
             elif before != after:
-                path = _safe_path(root, relative)
+                path = safe_path(root, relative)
                 if before is None and path.exists():
                     drift.append(relative.as_posix())
                     continue
@@ -249,7 +249,7 @@ def _show(plan):
 @contextmanager
 def _lock(directory):
     """串行化同一工作区内的应用操作。"""
-    lock_path = _safe_path(directory, Path("apply.lock"))
+    lock_path = safe_path(directory, Path("apply.lock"))
     with lock_path.open("a+b") as stream:
         stream.seek(0)
         try:
@@ -286,7 +286,7 @@ def apply(root, manifest, expect):
         print("样式已一致。")
         return
 
-    backups = _safe_path(root, BACKUP_ROOT)
+    backups = safe_path(root, BACKUP_ROOT)
     backups.mkdir(parents=True, exist_ok=True)
     with _lock(backups):
         if make_plan(root, manifest)[0] != plan:
@@ -298,7 +298,7 @@ def apply(root, manifest, expect):
             if edit["before"] is None:
                 continue
             relative = Path(edit["path"])
-            previous = _read_file(_safe_path(root, relative))
+            previous = _read_file(safe_path(root, relative))
             if digest(previous) != edit["before"]:
                 raise Conflict(f"文件在备份时发生变化：{relative}")
             destination = archive / "before" / relative
@@ -316,7 +316,7 @@ def apply(root, manifest, expect):
         ) as journal:
             for edit in plan["edits"]:
                 relative = Path(edit["path"])
-                path = _safe_path(root, relative)
+                path = safe_path(root, relative)
                 before = digest(_read_file(path)) if path.exists() else None
                 if before != edit["before"]:
                     raise Conflict(f"文件在同步期间发生变化：{path}")

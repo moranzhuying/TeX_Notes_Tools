@@ -90,7 +90,7 @@ _CHAPTERLESS = {
 # 公共
 
 
-def _default_ebook(root: Path) -> Path:
+def default_ebook(root: Path) -> Path:
     """电子书根：优先 `<工作区旁>/电子书/00_Bourbaki`，其次
     `<工作区旁>/电子书`。
 
@@ -545,7 +545,7 @@ def main(argv: list[str]) -> int:
     root = Path(args.root).resolve()
     notes = root / "Learning/LaTeXNotes"
     state = Path(args.state_dir) if args.state_dir else root / ".workbuddy"
-    ebook = Path(args.ebook_root) if args.ebook_root else _default_ebook(root)
+    ebook = Path(args.ebook_root) if args.ebook_root else default_ebook(root)
     available = _books_of(root)
     books = args.book or available
     default = not (args.toc or args.manifest or args.heads or args.disk or args.fresh)
