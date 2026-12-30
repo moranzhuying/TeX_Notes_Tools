@@ -1,4 +1,4 @@
-# 更新日志 (ChangeLog)
+# WorkingTools · 更新日志
 
 本文件记录对本项目有意义的变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
@@ -41,13 +41,11 @@
 
 - 六个面板工具目录改为 kebab-case：`clean-aux`、`doc-hygiene`、`git-setup`、`pdf-upright`、`repo-check`、`watch-notes`，旧目录保留兼容转发入口
 
-
 ## [2026-12-24]
 
 ### 新增
 
 - 新增 record 词表、检查点格式与 README 节序检查
-
 
 ## [2026-12-19]
 
@@ -489,7 +487,6 @@
     * Qt 不可用时的兜底：纯标准库、浏览器界面、零依赖。
     * 只绑 `127.0.0.1`；POST 校验内嵌随机令牌与 `Host` / `Origin`。
 
-
 ### 2026-11-07 更新概览
 
 为 `video2text` 补一节面向调用方的快速路径。程序本身无改动。
@@ -500,7 +497,6 @@
     * 在〈用法〉之前加四条，供 agent 与脚本直接调用时参照：默认命令、产物位置、失败补做入口，以及三种必须先征询再使用的扩权参数。
     * 目的在约束调用方的常见偏差 —— 自行编排「先探测再转写」、按标题而非集 ID 取产物、未经确认就加扩权参数。
     * 只写调用约定，参数表仍以〈用法〉为唯一出处，避免两处描述不一致。
-
 
 ### 2026-10-28 更新概览
 
