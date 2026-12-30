@@ -36,6 +36,37 @@ def _tex_unit(store, uid):
     return unit, path
 
 
+def _search_book(server, name):
+    """构建单册搜索文本缓存：登记单元、原文、小写文本与摘要。"""
+    store = server.store(name, request_read=True)
+    units = _registered(store)
+    prepared = []
+    diagnostics = []
+    for unit in units:
+        path = store.path(unit["tex_path"])
+        if path.suffix.lower() != ".tex":
+            raise StoreError("登记文件不是TeX")
+        try:
+            raw = path.read_bytes()
+            text = raw.decode("utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            diagnostics.append(
+                {"book": name, "unit": unit["id"], "error": str(exc)}
+            )
+            continue
+        prepared.append(
+            {
+                "unit": unit["id"],
+                "title": unit["title"],
+                "path": unit["tex_path"],
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "text": text,
+                "lower": text.lower(),
+            }
+        )
+    return {"book": name, "units": prepared, "diagnostics": diagnostics}
+
+
 def search(server, query, book="", limit="100"):
     words = terms(query)
     if (
@@ -56,38 +87,34 @@ def search(server, query, book="", limit="100"):
     )
     total = 0
     results = []
+    index = getattr(server, "index", None)
+    snapshot = index.snapshot() if index is not None else None
+
+    def build(name):
+        return _search_book(server, name)
+
     for name in names:
-        store = server.store(name, request_read=True)
         try:
-            units = _registered(store)
+            if index is not None:
+                payload = index.cached_book("search", name, build, snapshot)
+            else:
+                payload = _search_book(server, name)
         except (StoreError, OSError, UnicodeError) as exc:
             if book:
                 raise
             diagnostics.append({"book": name, "error": str(exc)})
             continue
-        for unit in units:
-            path = store.path(unit["tex_path"])
-            if path.suffix.lower() != ".tex":
-                raise StoreError("登记文件不是TeX")
-            try:
-                raw = path.read_bytes()
-                text = raw.decode("utf-8-sig")
-            except (OSError, UnicodeError) as exc:
-                diagnostics.append(
-                    {"book": name, "unit": unit["id"], "error": str(exc)}
-                )
-                continue
-            snapshot = hashlib.sha256(raw).hexdigest()
-            if not all(word in text.lower() for word in words):
+        diagnostics.extend(payload["diagnostics"])
+        for item in payload["units"]:
+            if not all(word in item["lower"] for word in words):
                 continue
             total += 1
             if len(results) >= int(limit):
                 continue
             hits = []
-            for number, line in enumerate(text.splitlines(), 1):
-                offsets = [
-                    line.lower().find(word) for word in words if word in line.lower()
-                ]
+            for number, line in enumerate(item["text"].splitlines(), 1):
+                low = line.lower()
+                offsets = [low.find(word) for word in words if word in low]
                 if offsets:
                     start = max(0, min(offsets) - 100)
                     hits.append(
@@ -102,10 +129,10 @@ def search(server, query, book="", limit="100"):
             results.append(
                 {
                     "book": name,
-                    "unit": unit["id"],
-                    "title": unit["title"],
-                    "path": unit["tex_path"],
-                    "sha256": snapshot,
+                    "unit": item["unit"],
+                    "title": item["title"],
+                    "path": item["path"],
+                    "sha256": item["sha256"],
                     "hits": hits,
                 }
             )
@@ -117,7 +144,6 @@ def search(server, query, book="", limit="100"):
         "conflicts": diagnostics,
         "scope": "已登记TeX实时读取；同文件AND可不同行；不代表审核",
     }
-
 
 def source(store, uid, line):
     if (
@@ -411,9 +437,19 @@ def aggregate(server, book):
         if book
         else [path.name for path in workbench_readonly.discover(server.root, conflicts)]
     )
+    index = getattr(server, "index", None)
+    snapshot = index.snapshot() if index is not None else None
+
+    def build(name):
+        return aggregate_book(server.store(name, request_read=True))
+
     for name in names:
         try:
-            books.append(aggregate_book(server.store(name, request_read=True)))
+            if index is not None:
+                payload = index.cached_book("aggregate", name, build, snapshot)
+            else:
+                payload = build(name)
+            books.append(payload)
         except (StoreError, OSError, UnicodeError) as exc:
             if book:
                 raise
@@ -425,7 +461,6 @@ def aggregate(server, book):
         "privacy": "旧legacy备注和原始全文不读取、不导出；审核结论不混入未决问题；未检查不是欠账或通过",
         "readonly": True,
     }
-
 
 def markdown(data):
     def escape(value):

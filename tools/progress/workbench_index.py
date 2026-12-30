@@ -20,7 +20,7 @@ from workbench_store import BookStore, StoreError
 
 _SKIP_DIRS = frozenset({"backups", "backup", "__pycache__", "_backup"})
 _SCHEMA = 1
-_KINDS = ("navigation", "data")
+_KINDS = ("navigation", "data", "aggregate", "search")
 SNAPSHOT_TTL = 2.0
 
 
@@ -270,12 +270,24 @@ class IndexStore:
                 payload.get("units"), list
             ):
                 return None
-        else:
+        elif kind == "data":
             book = payload.get("book")
             if (
                 not isinstance(book, dict)
                 or book.get("name") != name
                 or not isinstance(payload.get("conflicts"), list)
+            ):
+                return None
+        elif kind == "aggregate":
+            if payload.get("book") != name or not isinstance(
+                payload.get("units"), int
+            ):
+                return None
+        else:
+            if (
+                payload.get("book") != name
+                or not isinstance(payload.get("units"), list)
+                or not isinstance(payload.get("diagnostics"), list)
             ):
                 return None
         return payload
@@ -340,6 +352,10 @@ class IndexStore:
                     self._save(kind, name, fingerprint, payload)
             self._memory[key] = {"fingerprint": fingerprint, "payload": payload}
             return payload
+
+    def cached_book(self, kind, name, builder, snapshot=None):
+        """按册缓存已注册种类的负载，builder 仅在未命中时调用。"""
+        return self._cached(kind, name, builder, snapshot)
 
     def navigation_book(self, name, snapshot=None):
         return self._cached(

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 _PROGRESS = Path(__file__).resolve().parents[1]
@@ -269,6 +270,7 @@ class IndexStoreTests(unittest.TestCase):
         result = json.loads(json.dumps(data))
         if isinstance(result, dict):
             result.pop("snapshot_at", None)
+            result.pop("generated_at", None)
         return result
 
     def test_index_matches_live_navigation_and_catalog(self):
@@ -369,6 +371,14 @@ class IndexStoreTests(unittest.TestCase):
         self.assertEqual(status, 200)
         alpha = next(book for book in data["books"] if book["name"] == "Alpha")
         self.assertEqual(alpha["initialization"], "absent")
+        aggregate_route = "/aggregate?" + urlencode({"book": "Alpha"})
+        status, aggregate = self.request(server, aggregate_route)
+        self.assertEqual(status, 200)
+        self.assertFalse(aggregate["books"][0]["initialized"])
+        search_route = "/search?" + urlencode(
+            {"q": "正文", "book": "Alpha", "limit": "5"}
+        )
+        self.assertEqual(self.request(server, search_route)[0], 200)
         builds = server.index.builds
         status, result = self.request(
             server, "/init", {"book": "Alpha", "confirm": True}
@@ -385,6 +395,12 @@ class IndexStoreTests(unittest.TestCase):
         alpha = next(book for book in data["books"] if book["name"] == "Alpha")
         self.assertEqual(alpha["initialization"], "ready")
         self.assertEqual(server.index.builds, builds + 2)
+        status, aggregate = self.request(server, aggregate_route)
+        self.assertEqual(status, 200)
+        self.assertTrue(aggregate["books"][0]["initialized"])
+        self.assertEqual(server.index.builds, builds + 3)
+        self.assertEqual(self.request(server, search_route)[0], 200)
+        self.assertEqual(server.index.builds, builds + 4)
 
     def test_unwritable_cache_falls_back(self):
         blocker = self.base / "cache-file"
@@ -421,6 +437,74 @@ class IndexStoreTests(unittest.TestCase):
             self.assertTrue(env_on.index.enabled)
             self.assertEqual(self.request(env_on, "/navigation")[0], 200)
             self.assertTrue(self.cache.exists())
+
+    def test_aggregate_and_search_cache_parity_and_files(self):
+        live = self.start(use_index=False)
+        cached = self.start(use_index=True, index_cache=self.cache)
+        routes = [
+            "/aggregate?" + urlencode({"book": "Alpha"}),
+            "/aggregate?" + urlencode({"book": ""}),
+            "/search?" + urlencode({"q": "正文", "book": "", "limit": "20"}),
+            "/search?" + urlencode({"q": "正文", "book": "Alpha", "limit": "20"}),
+        ]
+        for route in routes:
+            status_l, live_body = self.request(live, route)
+            status_c, cached_body = self.request(cached, route)
+            self.assertEqual(status_l, 200)
+            self.assertEqual(status_c, 200)
+            if route.startswith("/aggregate"):
+                self.assertEqual(
+                    self.normalized(cached_body), self.normalized(live_body)
+                )
+            else:
+                self.assertEqual(cached_body, live_body)
+        self.assertEqual(cached.index.builds, 4)
+        for kind in ("aggregate", "search"):
+            for book in ("Alpha", "Beta"):
+                self.assertTrue(
+                    (
+                        cached.index.cache_root / book / (kind + ".json")
+                    ).is_file()
+                )
+
+    def test_aggregate_and_search_rebuild_changed_book(self):
+        first = self.start(use_index=True, index_cache=self.cache)
+        self.assertEqual(
+            self.request(first, "/aggregate?" + urlencode({"book": ""}))[0], 200
+        )
+        self.assertEqual(
+            self.request(
+                first,
+                "/search?" + urlencode({"q": "正文", "book": "", "limit": "20"}),
+            )[0],
+            200,
+        )
+        self.assertEqual(first.index.builds, 4)
+        self.write(
+            self.shelf / "Beta/first.tex",
+            "\\subsection{更新标题}\nNeedle Compact 内容\n",
+        )
+        second = self.start(use_index=True, index_cache=self.cache)
+        status, found = self.request(
+            second,
+            "/search?" + urlencode({"q": "needle", "book": "", "limit": "20"}),
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(second.index.builds, 1)
+        self.assertEqual(found["total"], 1)
+        self.assertEqual(found["results"][0]["book"], "Beta")
+        self.assertIn("Needle Compact 内容", found["results"][0]["hits"][0]["text"])
+        status, aggregate = self.request(
+            second, "/aggregate?" + urlencode({"book": "Beta"})
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(second.index.builds, 2)
+        self.assertEqual(aggregate["books"][0]["book"], "Beta")
+        self.assertEqual(
+            self.request(second, "/aggregate?" + urlencode({"book": "Alpha"}))[0],
+            200,
+        )
+        self.assertEqual(second.index.builds, 2)
 
     def test_readonly_zero_write_and_writable_persists(self):
         with patch("workbench_index.default_cache_dir", return_value=self.cache):
