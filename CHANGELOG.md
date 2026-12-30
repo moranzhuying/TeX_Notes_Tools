@@ -2,6 +2,19 @@
 
 本文件记录对本项目有意义的变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
+## [2026-12-30]
+
+### 新增
+
+- 工作台变更扫描改用 `os.scandir` 快速元数据遍历，保留原有符号链接、重解析点与错误语义
+- 工作台 `/navigation`、`/data` 接入按册快照缓存：`IndexStore` 按元数据指纹复用导航与完整扫描结果，写成功后按册失效，只读会话不写磁盘缓存，可用构造参数或 `LATEX_WORKBENCH_INDEX=0` 关闭
+- `/aggregate`、`/report`、`/search` 接入按册缓存，搜索缓存已登记 TeX 的原文、小写文本与 `sha256` 摘要
+
+### 修复
+
+- 恢复命名整改遗漏的跨模块公开函数名：`materials_check.default_ebook` 与 `preamble_sync` 的 `safe_path`、`inventory`、`hashes`，修复 `/unit-context`、`/original-pdf` 与 `workspace_view` 导言区比较
+- 修正 `test_no_old_panel.py` 的旧函数名引用，并在两处测试模块复制清单补 `workbench_index`
+
 ## [2026-12-29]
 
 ### 新增
