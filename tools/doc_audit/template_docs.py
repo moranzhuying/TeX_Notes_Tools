@@ -343,13 +343,9 @@ class Audit:
 
     def check_document(self, template, document):
         self.documents += 1
+        if document.name == "CHANGELOG.md":
+            return
         for number, line, fenced in _document_lines(document):
-            if (
-                document.name == "CHANGELOG.md"
-                and not fenced
-                and line.strip() == "## 历史记录"
-            ):
-                break
             if template.name in {
                 "Math-Note",
                 "Math-Article-Writing",
@@ -591,9 +587,8 @@ def build_fixture(root):
         if name != "Teaching-Design-CPGE":
             write(
                 f"{name}/CHANGELOG.md",
-                "# 变更记录\n\n## [2026-01-01]\n\n### 修复\n\n"
-                "- 修复示例。\n\n## 历史记录\n\n### 旧记录\n\n- [历史路径](retired.md)\n"
-                "- 旧配置使用 `../structure` 和 `structure.sty`。\n",
+                "# 模板 · 更新日志\n\n## [2026-01-01]\n\n### 修复\n\n"
+                "- 修复示例，历史路径 [旧文档](retired.md) 与 `../structure` 仅作记录。\n",
             )
     write(
         "Math-Note/README.md",

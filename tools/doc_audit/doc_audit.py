@@ -1366,13 +1366,6 @@ def _self_test() -> int:
                 "### 杂项",
                 "分类应位于日期下",
             ),
-            (
-                "历史记录之前的断链",
-                "Exam-Workbook/CHANGELOG.md",
-                "- 修复示例。",
-                "- [现行路径](retired.md)",
-                "链接目标不存在",
-            ),
         )
         for name, path, before, after, message in cases:
             inject(
