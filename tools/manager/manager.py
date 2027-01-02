@@ -449,7 +449,8 @@ def create_repo(cfg, selection=None, account=None):
             print("    × 目录状态已变化，请重新选择。")
             failures += 1
             continue
-        if _git(["rev-parse", "--is-inside-work-tree"], cwd=candidate)[0]:
+        ok_top, top, _ = _git(["rev-parse", "--show-toplevel"], cwd=candidate)
+        if ok_top and top.strip() and Path(top.strip()).resolve() == candidate.resolve():
             print("    × 目录已属于 Git 工作树。")
             failures += 1
             continue
