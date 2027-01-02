@@ -1,0 +1,10 @@
+# WorkingTools 开发与 CI 依赖清单。
+# 仅清单，不是锁文件：锁文件待首次安装后用 `python -m pip freeze` 生成并另行提交。
+# 不含任何本机路径；新增或升级依赖按安全审计流程单独提交并重跑依赖扫描。
+# 核心 unittest 组只依赖 Python 3.13+ 标准库与 Git；以下为完整测试、Qt 面板与安全作业所需。
+
+PySide6-Essentials>=6.8,<7
+PyMuPDF>=1.24,<3
+requests>=2.32,<3
+bandit==1.9.4
+pip-audit==2.10.1

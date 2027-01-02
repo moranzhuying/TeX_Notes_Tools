@@ -1,0 +1,307 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 每周一 03:23 UTC 全历史与工作树复扫（周一 11:23 北京时间）
+    - cron: "23 3 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  GITLEAKS_VERSION: "8.30.1"
+  # 来自 gitleaks v8.30.1 官方发布附件 gitleaks_8.30.1_checksums.txt（linux_x64）
+  GITLEAKS_LINUX_X64_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  BANDIT_VERSION: "1.9.4"
+  PIP_AUDIT_VERSION: "2.10.1"
+
+jobs:
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned version, checksum verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/gitleaks.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -fsSL --retry 3 -o "$archive" "${base}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_LINUX_X64_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/gitleaks-bin"
+          tar -xzf "$archive" -C "${RUNNER_TEMP}/gitleaks-bin" gitleaks
+          echo "${RUNNER_TEMP}/gitleaks-bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/gitleaks-bin/gitleaks" version
+
+      - name: Scan for secrets (PR diff; main/schedule full history + worktree)
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/gitleaks-report.json"
+          common=(--redact --no-banner --report-format json --report-path "$report" --exit-code 1)
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -z "$PR_BASE_SHA" ] || [ -z "$PR_HEAD_SHA" ]; then
+              echo "::error::pull_request base/head SHA 缺失，拒绝跳过扫描"
+              exit 2
+            fi
+            git cat-file -e "${PR_BASE_SHA}^{commit}"
+            git cat-file -e "${PR_HEAD_SHA}^{commit}"
+            echo "gitleaks: PR 差异扫描 ${PR_BASE_SHA}..${PR_HEAD_SHA}"
+            gitleaks git . --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}" "${common[@]}"
+          else
+            echo "gitleaks: 全历史扫描（${EVENT_NAME}）"
+            gitleaks git . --log-opts="--all" "${common[@]}"
+            echo "gitleaks: 工作树扫描（${EVENT_NAME}）"
+            gitleaks dir . --redact --no-banner --exit-code 1
+          fi
+
+      - name: Remove local secret report (never uploaded)
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/gitleaks-report.json" "${RUNNER_TEMP}/gitleaks.tar.gz"
+
+  static-analysis:
+    name: static-analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+
+      - name: Install bandit (pinned)
+        shell: bash
+        run: python -m pip install "bandit==${BANDIT_VERSION}"
+
+      - name: Run bandit (HIGH blocks; MEDIUM/LOW report only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/bandit.json"
+          python -m bandit -r tools src -x "*/tests/*,*/test_*.py" -f json -o "$report" -q || true
+          python - "$report" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              data = json.load(stream)
+          results = data.get("results", [])
+          counts = {}
+          for item in results:
+              level = str(item.get("issue_severity", "UNKNOWN")).upper()
+              counts[level] = counts.get(level, 0) + 1
+          print("bandit 严重度统计:", counts)
+          high = []
+          for item in results:
+              level = str(item.get("issue_severity", "UNKNOWN")).upper()
+              where = f"{item.get('filename')}:{item.get('line_number')}"
+              if level == "HIGH":
+                  high.append(item)
+                  print(f"::error::bandit HIGH {item.get('test_id')} {where} {item.get('issue_text')}")
+              elif level in {"MEDIUM", "LOW"}:
+                  print(f"bandit 报告（不阻断）{level} {item.get('test_id')} {where}")
+          if high:
+              print(f"bandit: {len(high)} 个 HIGH 严重度问题按阻断级（ERROR）处理")
+              raise SystemExit(1)
+          if not results:
+              print("bandit: 未发现问题")
+          else:
+              print("bandit: 无 HIGH 严重度问题；MEDIUM/LOW 仅报告不阻断")
+          PY
+          rm -f "$report"
+
+  dependency-scan:
+    name: dependency-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-audit (pinned)
+        shell: bash
+        run: python -m pip install "pip-audit==${PIP_AUDIT_VERSION}"
+
+      - name: Audit requirements-dev.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/pip-audit.json"
+          if [ ! -s requirements-dev.txt ]; then
+            echo "::error::缺少 requirements-dev.txt，依赖扫描无法执行"
+            exit 2
+          fi
+          python -m pip_audit -r requirements-dev.txt --format json --output "$report" --progress-spinner off || true
+          python - "$report" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              data = json.load(stream)
+          deps = data.get("dependencies", [])
+          if not deps:
+              print("::error::pip-audit 未返回任何依赖，拒绝把空结果当作通过")
+              raise SystemExit(2)
+          blocking, recorded = [], []
+          for dep in deps:
+              for vuln in dep.get("vulns", []) or []:
+                  fixes = vuln.get("fix_versions") or []
+                  severity = vuln.get("severity")
+                  label = f"{dep.get('name')}=={dep.get('version')} {vuln.get('id')} fixes={fixes or 'none'}"
+                  if not fixes:
+                      recorded.append((label, "无可用修复版本，仅记录"))
+                      continue
+                  if severity is None:
+                      # pip-audit 输出不含严重度时从严：有可用修复即阻断
+                      blocking.append((label, "有可用修复；无严重度字段，从严阻断"))
+                      continue
+                  level = str(severity).upper()
+                  if level in {"HIGH", "CRITICAL"}:
+                      blocking.append((label, f"严重度 {level} 且有可用修复"))
+                  else:
+                      recorded.append((label, f"严重度 {level} 且有可用修复，按口径仅记录"))
+          for label, reason in recorded:
+              print(f"pip-audit 记录（不阻断）: {label} | {reason}")
+          for label, reason in blocking:
+              print(f"::error::pip-audit 阻断: {label} | {reason}")
+          print(f"pip-audit 汇总: 依赖 {len(deps)} 个，阻断 {len(blocking)} 条，仅记录 {len(recorded)} 条")
+          if blocking:
+              raise SystemExit(1)
+          PY
+          rm -f "$report"
+
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.14"
+          - os: ubuntu-latest
+            python-version: "3.13"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install development dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r requirements-dev.txt
+
+      - name: Byte-compile tools and src
+        shell: bash
+        run: python -m compileall -q tools src
+
+      - name: Run core unittest groups
+        shell: bash
+        run: |
+          set -uo pipefail
+          # 核心组：纯标准库可跑的工具测试；UI/Playwright/工作区耦合组不在此列
+          groups=(
+            "tools/build_single:test_build_single"
+            "tools/materials_check:test_materials_check"
+            "tools/new_note:test_roundtrip_check"
+            "tools/template_check:test_template_check"
+            "tools/preamble_sync:test_preamble_sync"
+            "tools/pdf-upright:test_pdf_upright"
+            "tools/clean-aux:test_clean_aux"
+            "tools/git-setup:test_git_setup"
+            "tools/check_sensitive:test_check_sensitive"
+            "tools/commit:test_git_safety"
+          )
+          status=0
+          for group in "${groups[@]}"; do
+            folder="${group%%:*}"
+            module="${group##*:}"
+            echo "::group::unittest ${folder}/${module}"
+            if (cd "$folder" && python -X utf8 -m unittest -v "$module"); then
+              echo "PASS ${folder}/${module}"
+            else
+              rc=$?
+              echo "::error::FAIL ${folder}/${module} (exit ${rc})"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "::error::存在失败的 unittest 组，按缺陷流程登记后再修复"
+          fi
+          exit "$status"
+
+  gate:
+    name: gate
+    if: always()
+    needs: [secret-scan, static-analysis, dependency-scan, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every upstream job to succeed
+        shell: bash
+        env:
+          SECRET_SCAN: ${{ needs.secret-scan.result }}
+          STATIC_ANALYSIS: ${{ needs.static-analysis.result }}
+          DEPENDENCY_SCAN: ${{ needs.dependency-scan.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          set -euo pipefail
+          printf 'secret-scan=%s\nstatic-analysis=%s\ndependency-scan=%s\ntests=%s\n' \
+            "$SECRET_SCAN" "$STATIC_ANALYSIS" "$DEPENDENCY_SCAN" "$TESTS"
+          for result in "$SECRET_SCAN" "$STATIC_ANALYSIS" "$DEPENDENCY_SCAN" "$TESTS"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::必需作业未通过（result=${result}），gate 判失败"
+              exit 1
+            fi
+          done
+          echo "gate: 全部必需作业通过"
