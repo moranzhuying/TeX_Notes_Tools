@@ -115,6 +115,12 @@ jobs:
 
           with open(sys.argv[1], encoding="utf-8") as stream:
               data = json.load(stream)
+          errors = data.get("errors") or []
+          if errors:
+              print(f"::error::bandit 报告解析错误 {len(errors)} 条，拒绝当作通过")
+              for item in errors[:10]:
+                  print(f"::error::bandit error {item}")
+              raise SystemExit(2)
           results = data.get("results", [])
           counts = {}
           for item in results:
@@ -188,9 +194,10 @@ jobs:
                   if not fixes:
                       recorded.append((label, "无可用修复版本，仅记录"))
                       continue
+                  # pip-audit 2.10.1 的 JSON 不含 severity 字段；有可用修复即从严阻断。
+                  severity = vuln.get("severity")
                   if severity is None:
-                      # pip-audit 输出不含严重度时从严：有可用修复即阻断
-                      blocking.append((label, "有可用修复；无严重度字段，从严阻断"))
+                      blocking.append((label, "有可用修复；当前输出无严重度字段，从严阻断"))
                       continue
                   level = str(severity).upper()
                   if level in {"HIGH", "CRITICAL"}:
