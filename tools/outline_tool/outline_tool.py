@@ -24,6 +24,7 @@ WorkingTools/README.md；
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -387,7 +388,9 @@ def _count_unnumbered(nodes):
 
 def _clear():
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 

@@ -44,6 +44,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 from tempfile import mkdtemp
 
@@ -1083,7 +1084,9 @@ def _refresh_cwl(template_path, cwl_path):
 def _clear_screen():
     """清屏，使画面只保留当前选项的内容。"""
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 

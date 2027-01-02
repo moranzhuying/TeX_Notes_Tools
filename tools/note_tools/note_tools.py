@@ -48,7 +48,9 @@ except ImportError as _exc:  # 缺文件/语法错误不应让「提交并推送
 def _clear():
     """清屏，使画面只保留当前内容（与其它工具保持一致）。"""
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 

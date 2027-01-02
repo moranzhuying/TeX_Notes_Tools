@@ -147,7 +147,9 @@ def _git(args, cwd=None):
 def _clear():
     """清屏，使画面只保留当前选项的内容。"""
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 

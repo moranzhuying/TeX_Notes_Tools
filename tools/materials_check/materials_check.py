@@ -501,10 +501,13 @@ def _check_fresh(book: str, base: Path, state: Path) -> list[str]:
                     "|".join(
                         f"{image.name}:{image.stat().st_size}:{int(image.stat().st_mtime)}"
                         for image in imgs
-                    ).encode("utf-8")
+                    ).encode("utf-8"),
+                    usedforsecurity=False,
                 ).hexdigest()[:12]
             )
-        fp = hashlib.md5("|".join(items).encode("utf-8")).hexdigest()[:12]
+        fp = hashlib.md5(
+            "|".join(items).encode("utf-8"), usedforsecurity=False
+        ).hexdigest()[:12]
         if j[sec].get("fp") != fp:
             stale.append(sec)
     print(

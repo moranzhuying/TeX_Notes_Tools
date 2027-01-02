@@ -129,7 +129,9 @@ def ensure_github_443(content):
 def _clear():
     """清屏，使画面只保留当前选项的内容（与其它工具保持一致）。"""
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 

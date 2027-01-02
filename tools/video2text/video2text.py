@@ -257,7 +257,9 @@ def _dir_size(path: Path) -> int:
 
 def clear() -> None:
     try:
-        os.system("cls" if os.name == "nt" else "clear")
+        subprocess.run(
+            ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"], check=False
+        )
     except Exception:
         print("\n" * 40)
 
